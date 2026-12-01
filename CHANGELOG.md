@@ -7,6 +7,14 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.24] - 2026-11-30
+
+### Removed
+
+- **Módulo Google Drive** (`src/modules/google-drive/`): se eliminan los endpoints `/google-drive/*` (upload, list, folders, get y delete por id), que estaban expuestos **sin autenticación** y solo los usaba una pantalla del front que ya estaba oculta. El almacenamiento de imágenes se hará en el futuro con un bucket de GCP
+- Dependencias `googleapis` y `@types/multer` (solo las usaba ese módulo)
+- Variables `GOOGLE_DRIVE_CLIENT_EMAIL`, `GOOGLE_DRIVE_PRIVATE_KEY` y `GOOGLE_DRIVE_FOLDER_ID` de `.env.example` (ya no se leen; se pueden quitar del servicio de Cloud Run)
+
 ## [2.0.23] - 2026-11-26
 
 ### Changed

@@ -17,7 +17,6 @@ import { ReceptionsModule } from './modules/receptions/receptions.module';
 import { MercadoLibreModule } from './modules/mercado-libre/mercado-libre.module';
 import { WoocommerceModule } from './modules/woocommerce/woocommerce.module';
 import { GoogleLoggingModule } from './common/services/google-logging.module';
-import { GoogleDriveModule } from './modules/google-drive/google-drive.module';
 import { SettingsModule } from './modules/settings/settings.module';
 
 @Module({
@@ -38,7 +37,6 @@ import { SettingsModule } from './modules/settings/settings.module';
     SalesModule,
     MercadoLibreModule,
     WoocommerceModule,
-    GoogleDriveModule,
     SettingsModule,
   ],
   controllers: [],
