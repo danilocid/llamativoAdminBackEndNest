@@ -55,7 +55,7 @@ export class EntitiesController {
 
   @Get('/communes/:id')
   @ApiBearerAuth('jwt')
-  @ApiParam({ name: 'id', description: 'Region id', example: 1 })
+  @ApiParam({ name: 'id', description: 'Id de la región', example: 1 })
   @UseGuards(JwtAuthGuard)
   @ApiResponse({ status: 200, description: 'Lista de comunas', type: Object })
   async getAllCommunesByRegionId(@Param('id') id: number) {
@@ -64,7 +64,7 @@ export class EntitiesController {
 
   @Get(':rut')
   @ApiBearerAuth('jwt')
-  @ApiParam({ name: 'rut', description: 'Entity rut', example: '11111111-1' })
+  @ApiParam({ name: 'rut', description: 'Rut de la entidad', example: '11111111-1' })
   @UseGuards(JwtAuthGuard)
   @ApiResponse({ status: 200, description: 'Entidad encontrada', type: Object })
   async getEntityByRut(@Param('rut') rut: string) {
@@ -74,7 +74,7 @@ export class EntitiesController {
   @Post()
   @ApiBearerAuth('jwt')
   @UseGuards(JwtAuthGuard)
-  @ApiBody({ description: 'Create entity', type: CreateEntityDto })
+  @ApiBody({ description: 'Crear entidad', type: CreateEntityDto })
   @ApiResponse({ status: 201, description: 'Entidad creada', type: Object })
   async createEntity(@Body() entity: CreateEntityDto) {
     return this.entitiesService.createEntity(entity);
@@ -83,7 +83,7 @@ export class EntitiesController {
   @Patch()
   @ApiBearerAuth('jwt')
   @UseGuards(JwtAuthGuard)
-  @ApiBody({ description: 'Update a entity', type: CreateEntityDto })
+  @ApiBody({ description: 'Actualizar entidad', type: CreateEntityDto })
   @ApiResponse({
     status: 200,
     description: 'Entidad actualizada',

@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { NotFoundException } from '@nestjs/common';
 import {
   afterEach,
   beforeEach,
@@ -187,11 +188,10 @@ describe('NotificationsService', () => {
   // markAsReaded
   // ---------------------------------------------------------------------------
   describe('markAsReaded', () => {
-    it('devuelve 404 cuando la notificacion no existe', async () => {
-      const result = await service.markAsReaded(999);
-
-      expect(result.serverResponseCode).toBe(404);
-      expect(result.data).toBeNull();
+    it('lanza NotFoundException (404) cuando la notificacion no existe', async () => {
+      await expect(service.markAsReaded(999)).rejects.toThrow(
+        new NotFoundException('Notificación no encontrada.'),
+      );
       expect(mockNotificationRepository.save).not.toHaveBeenCalled();
     });
 

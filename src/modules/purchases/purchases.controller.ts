@@ -54,7 +54,7 @@ export class PurchasesController {
     type: ImportRcvDto,
   })
   @ApiResponse({ status: 201, description: 'Registros importados', type: ResponseDto })
-  @ApiResponse({ status: 401, description: 'Token invalido' })
+  @ApiResponse({ status: 401, description: 'Token inválido' })
   async importRcv(@Body() dto: ImportRcvDto): Promise<ResponseDto> {
     return await this.purchasesService.importRcvData(dto);
   }

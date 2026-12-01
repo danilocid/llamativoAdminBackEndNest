@@ -4,7 +4,7 @@ import { Repository, Brackets, Not } from 'typeorm';
 import { GetProductsDto } from './dto/get.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ResponseDto } from 'src/common/dto/response.dto';
 import { Notification } from '../notifications/entities/notification.entity';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -124,11 +124,9 @@ export class ProductsService {
   async createProduct(t: CreateProductDto): Promise<ResponseDto> {
     // Validar existencia por cod_interno o cod_barras
     if (await this.existsProductByCodeOrBar(t.cod_interno, t.cod_barras)) {
-      return {
-        serverResponseCode: 400,
-        serverResponseMessage: 'Producto ya existe.',
-        data: null,
-      };
+      throw new BadRequestException(
+        'Ya existe un producto con ese código interno o código de barras.',
+      );
     }
     const product = this.productsRepository.create(t);
     product.stock = 0;
@@ -169,11 +167,9 @@ export class ProductsService {
     if (
       await this.existsProductByCodeOrBar(t.cod_interno, t.cod_barras, t.id)
     ) {
-      return {
-        serverResponseCode: 400,
-        serverResponseMessage: 'Producto ya existe.',
-        data: null,
-      };
+      throw new BadRequestException(
+        'Ya existe un producto con ese código interno o código de barras.',
+      );
     }
     // set updated_at to current date
     t.updatedAt = new Date();

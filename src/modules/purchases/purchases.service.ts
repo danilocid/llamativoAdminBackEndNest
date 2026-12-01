@@ -10,7 +10,12 @@ import { Notification } from '../notifications/entities/notification.entity';
 import { UpdatePurchaseDto } from './dto/update-purchase.dto';
 import { CreatePurchaseDto } from './dto/create-purchase.dto';
 import { GoogleLoggingService } from 'src/common/services/google-logging.service';
-import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { ImportRcvDto } from './dto/import-rcv.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TelegramService } from '../settings/telegram.service';
@@ -52,7 +57,7 @@ export class PurchasesService {
 
     return {
       serverResponseCode: 200,
-      serverResponseMessage: 'Purchases types fetched successfully',
+      serverResponseMessage: 'Tipos de compra obtenidos.',
       data: purchases,
     };
   }
@@ -81,7 +86,7 @@ export class PurchasesService {
 
     return {
       serverResponseCode: 200,
-      serverResponseMessage: 'Purchases fetched successfully',
+      serverResponseMessage: 'Compras obtenidas.',
       data: purchases,
     };
   }
@@ -354,11 +359,7 @@ export class PurchasesService {
         'editPurchase',
         'purchases',
       );
-      return {
-        serverResponseCode: 400,
-        serverResponseMessage: 'Purchase not found',
-        data: null,
-      };
+      throw new NotFoundException('Compra no encontrada.');
     }
 
     purchase.tipo_compra = await this.purchaseTypeRepository.findOne({
@@ -379,7 +380,7 @@ export class PurchasesService {
       );
       return {
         serverResponseCode: 200,
-        serverResponseMessage: 'Purchase updated successfully',
+        serverResponseMessage: 'Compra actualizada.',
         data: purchase,
       };
     } catch (error) {
@@ -390,11 +391,7 @@ export class PurchasesService {
         'editPurchase',
         'purchases',
       );
-      return {
-        serverResponseCode: 400,
-        serverResponseMessage: 'Error updating purchase',
-        data: error,
-      };
+      throw new BadRequestException('Error al actualizar la compra.');
     }
   }
 
@@ -468,7 +465,7 @@ export class PurchasesService {
 
     return {
       serverResponseCode: 200,
-      serverResponseMessage: 'Report fetched successfully',
+      serverResponseMessage: 'Reporte de compras obtenido.',
       data: {
         purchases: currentMonthPurchases,
 

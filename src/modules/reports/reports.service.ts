@@ -4,7 +4,7 @@ import { Purchases } from '../purchases/entities/purchases.entity';
 import { Repository, Between } from 'typeorm';
 import { ReportDataType } from './entities/report-data-type.entity';
 import { ReportDataTypeDto } from './dto/report-data-type.dto';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ReportData } from './entities/report-data.entity';
 import { InsertReportDataDto } from './dto/insert-report-data.dto';
 import { GoogleLoggingService } from 'src/common/services/google-logging.service';
@@ -441,10 +441,7 @@ export class ReportsService {
       },
     });
     if (!reportDataType) {
-      return {
-        serverResponseCode: 404,
-        serverResponseMessage: 'Tipo de dato de reporte no encontrado.',
-      };
+      throw new NotFoundException('Tipo de dato de reporte no encontrado.');
     }
 
     // if the report data type order is different from the current one, update the order of the other report data types

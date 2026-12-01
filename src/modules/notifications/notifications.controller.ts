@@ -21,14 +21,14 @@ export class NotificationsController {
   @ApiBearerAuth('jwt')
   @UseGuards(JwtAuthGuard)
   @ApiBody({
-    description: 'Create notification',
+    description: 'Crear notificación',
     type: CreateNotificationDto,
     examples: {
       notification: {
-        description: 'Create notification',
+        description: 'Crear notificación',
         value: {
-          title: 'Notification title',
-          description: 'Notification description',
+          title: 'Título de la notificación',
+          description: 'Descripción de la notificación',
         },
       },
     },
@@ -43,7 +43,7 @@ export class NotificationsController {
   @UseGuards(JwtAuthGuard)
   @ApiParam({
     name: 'id',
-    description: 'Notification id',
+    description: 'Id de la notificación',
     example: 1,
   })
   async markAsReaded(@Param('id') id: number) {

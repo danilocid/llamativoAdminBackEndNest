@@ -33,12 +33,12 @@ export class ReportsController {
   @UseGuards(JwtAuthGuard)
   @ApiParam({
     name: 'month',
-    description: 'Month number',
+    description: 'Número de mes',
     example: 1,
   })
   @ApiParam({
     name: 'year',
-    description: 'Year number',
+    description: 'Año',
     example: 2021,
   })
   async getMonthlySales(@Param() t: any) {
@@ -51,7 +51,7 @@ export class ReportsController {
   @UseGuards(JwtAuthGuard)
   @ApiQuery({
     name: 'activo',
-    description: 'Active status',
+    description: 'Estado activo',
     example: 1,
   })
   async getReportDataTypes(@Query() t: any) {
@@ -74,7 +74,7 @@ export class ReportsController {
   @ApiBody({ type: ReportDataTypeDto })
   @ApiParam({
     name: 'id',
-    description: 'Report data type id',
+    description: 'Id del tipo de dato de reporte',
     example: 1,
   })
   async updateReportDataType(@Param() t: any, @Body() body: ReportDataTypeDto) {
@@ -86,12 +86,12 @@ export class ReportsController {
   @UseGuards(JwtAuthGuard)
   @ApiParam({
     name: 'month',
-    description: 'Month number',
+    description: 'Número de mes',
     example: 1,
   })
   @ApiParam({
     name: 'year',
-    description: 'Year number',
+    description: 'Año',
     example: 2021,
   })
   async getReportData(@Param() t: any) {

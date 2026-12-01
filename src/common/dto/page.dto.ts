@@ -3,7 +3,7 @@ import { IsOptional } from 'class-validator';
 
 export class PageDto {
   @ApiProperty({
-    description: 'page',
+    description: 'Página',
     example: 1,
     required: false,
   })

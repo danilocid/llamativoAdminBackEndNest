@@ -10,7 +10,7 @@ import { Notification } from '../notifications/entities/notification.entity';
 import { GoogleLoggingService } from 'src/common/services/google-logging.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TelegramService } from '../settings/telegram.service';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 
 describe('PurchasesService', () => {
   let service: PurchasesService;
@@ -153,7 +153,7 @@ describe('PurchasesService', () => {
 
       expect(result).toEqual({
         serverResponseCode: 200,
-        serverResponseMessage: 'Purchases types fetched successfully',
+        serverResponseMessage: 'Tipos de compra obtenidos.',
         data: [mockPurchaseType],
       });
       expect(purchaseTypeRepository.find).toHaveBeenCalledWith({
@@ -174,7 +174,7 @@ describe('PurchasesService', () => {
 
       expect(result).toEqual({
         serverResponseCode: 200,
-        serverResponseMessage: 'Purchases fetched successfully',
+        serverResponseMessage: 'Compras obtenidas.',
         data: [mockPurchase],
       });
       expect(purchaseRepository.find).toHaveBeenCalledWith(
@@ -195,16 +195,12 @@ describe('PurchasesService', () => {
       CostoTotal: 119000,
     };
 
-    it('should return 400 when purchase is not found', async () => {
+    it('lanza NotFoundException (404) cuando la compra no existe', async () => {
       mockPurchaseRepository.findOne.mockResolvedValue(null);
 
-      const result = await service.editPurchase(99, updateDto);
-
-      expect(result).toEqual({
-        serverResponseCode: 400,
-        serverResponseMessage: 'Purchase not found',
-        data: null,
-      });
+      await expect(service.editPurchase(99, updateDto)).rejects.toThrow(
+        new NotFoundException('Compra no encontrada.'),
+      );
     });
 
     it('should update and return the purchase', async () => {
@@ -215,25 +211,18 @@ describe('PurchasesService', () => {
       const result = await service.editPurchase(1, updateDto);
 
       expect(result.serverResponseCode).toBe(200);
-      expect(result.serverResponseMessage).toBe(
-        'Purchase updated successfully',
-      );
+      expect(result.serverResponseMessage).toBe('Compra actualizada.');
       expect(purchaseRepository.save).toHaveBeenCalled();
     });
 
-    it('should return 400 when save throws an error', async () => {
+    it('lanza BadRequestException (400) cuando falla el guardado', async () => {
       mockPurchaseRepository.findOne.mockResolvedValue({ ...mockPurchase });
       mockPurchaseTypeRepository.findOne.mockResolvedValue(mockPurchaseType);
-      const error = new Error('DB error');
-      mockPurchaseRepository.save.mockRejectedValue(error);
+      mockPurchaseRepository.save.mockRejectedValue(new Error('DB error'));
 
-      const result = await service.editPurchase(1, updateDto);
-
-      expect(result).toEqual({
-        serverResponseCode: 400,
-        serverResponseMessage: 'Error updating purchase',
-        data: error,
-      });
+      await expect(service.editPurchase(1, updateDto)).rejects.toThrow(
+        new BadRequestException('Error al actualizar la compra.'),
+      );
     });
   });
 

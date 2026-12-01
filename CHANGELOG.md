@@ -7,6 +7,29 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.25] - 2026-11-30
+
+### Fixed
+
+- **Errores con código HTTP real**: ningún endpoint responde ya `200` con el error dentro del cuerpo (`serverResponseCode` 4xx/5xx), que el front tomaba como éxito. Ahora lanzan la excepción correspondiente y el `HttpExceptionFilter` responde con ese código:
+  - `GET /inventories/:id`: ajuste inexistente → `404 'Ajuste de inventario no encontrado.'`
+  - `POST /purchases/edit/:id`: compra inexistente → `404 'Compra no encontrada.'`; fallo al guardar → `400 'Error al actualizar la compra.'` (antes devolvía el objeto de error de la BD en `data`)
+  - `PATCH /reports/data-types/:id`: tipo de dato inexistente → `404 'Tipo de dato de reporte no encontrado.'`
+  - `GET /inventories/random-count`: sin productos pendientes → `404 'No hay productos con stock pendiente de contar.'`
+  - `POST /inventories/random-count`: producto inexistente → `404 'Producto no encontrado.'`; sin tipo de movimiento "ajuste" en la BD → `500` (falta de configuración, no error del usuario)
+  - `GET /inventories/lookup-sku`: SKU vacío → `400 'El SKU es obligatorio.'`; sin producto activo → `404 'Producto no encontrado.'`
+  - `POST /products` y `PUT /products`: código repetido → `400 'Ya existe un producto con ese código interno o código de barras.'` (antes: 200 con `'Producto ya existe.'`)
+  - `POST /notifications/readed/:id`: notificación inexistente → `404 'Notificación no encontrada.'`
+  - `GET /mercado-libre/ventas-ml/:id`: venta inexistente → `404 'Venta ML no encontrada.'`
+  - `GET /mercado-libre/sync-sales`: Mercado Libre no entrega el ID del vendedor → `502 BadGateway`; error al sincronizar → `500 'Error al sincronizar ventas: …'`. La llamada interna desde el job de artículos inactivos ya estaba en `try/catch`, así que el job no se interrumpe
+- **Desplegar primero el front** que maneja estos códigos (avisos "Sin productos" / "No encontrado" en conteos, notificaciones ya borradas, etc.). Con el front anterior (≤ 1.0.7) esos casos mostrarían alertas de error genéricas, y al hacer clic en una notificación que ya no existe no se navegaría a su enlace
+
+### Changed
+
+- **Todos los mensajes de respuesta en español**: `Inventory fetched successfully` / `Inventory created` → `Ajuste(s) de inventario obtenido(s)/creado.`; `Purchases fetched successfully`, `Purchases types fetched successfully`, `Purchase updated successfully`, `Report fetched successfully` → `Compras obtenidas.`, `Tipos de compra obtenidos.`, `Compra actualizada.`, `Reporte de compras obtenido.`; en recepciones `Entity not found` / `Document type not found` → `Proveedor no encontrado.` / `Tipo de documento no encontrado.`
+- Descripciones de Swagger traducidas al español (entidades, notificaciones, reportes, compras y paginación)
+- Tests actualizados para verificar las excepciones (inventario, compras, productos, notificaciones); nuevos tests de `getVentaMlById` y `reports.service.spec.ts` (`updateReportDataType`)
+
 ## [2.0.24] - 2026-11-30
 
 ### Removed

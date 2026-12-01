@@ -1,4 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import {
+  BadRequestException,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { InventoryService } from './inventory.service';
@@ -208,17 +213,13 @@ describe('InventoryService', () => {
       );
     });
 
-    it('should return 404 when no products with stock > 0 exist', async () => {
+    it('lanza NotFoundException (404) cuando no hay productos pendientes de contar', async () => {
       mockProductsRepository.createQueryBuilder.mockReturnValue(
         buildQueryBuilderMock(null),
       );
 
-      const result = await service.getNextProductToCount();
-
-      expect(result.serverResponseCode).toBe(404);
-      expect(result.data).toBeNull();
-      expect(result.serverResponseMessage).toBe(
-        'No hay productos con stock pendiente de contar',
+      await expect(service.getNextProductToCount()).rejects.toThrow(
+        new NotFoundException('No hay productos con stock pendiente de contar.'),
       );
     });
 
@@ -247,14 +248,14 @@ describe('InventoryService', () => {
   // ─── submitRandomCount ───────────────────────────────────────────────────────
 
   describe('submitRandomCount', () => {
-    it('should return 404 when the product does not exist', async () => {
+    it('lanza NotFoundException (404) cuando el producto no existe', async () => {
       mockProductsRepository.findOne.mockResolvedValue(null);
 
       const dto: SubmitCountDto = { product_id: 99, stock_counted: 5 };
-      const result = await service.submitRandomCount(dto, 1);
 
-      expect(result.serverResponseCode).toBe(404);
-      expect(result.serverResponseMessage).toBe('Producto no encontrado');
+      await expect(service.submitRandomCount(dto, 1)).rejects.toThrow(
+        new NotFoundException('Producto no encontrado.'),
+      );
     });
 
     it('should only update last_cont when stock matches', async () => {
@@ -382,7 +383,7 @@ describe('InventoryService', () => {
       expect(savedProduct.stock).toBe(0);
     });
 
-    it('should return 404 when no adjustment movement type is found in DB', async () => {
+    it('lanza InternalServerErrorException (500) si falta el tipo de movimiento de ajuste en la BD', async () => {
       const product = { ...mockProduct, stock: 10 };
       mockProductsRepository.findOne.mockResolvedValue(product);
       mockProductMovementTypeRepository.createQueryBuilder.mockReturnValue(
@@ -390,11 +391,11 @@ describe('InventoryService', () => {
       );
 
       const dto: SubmitCountDto = { product_id: 1, stock_counted: 3 };
-      const result = await service.submitRandomCount(dto, 1);
 
-      expect(result.serverResponseCode).toBe(404);
-      expect(result.serverResponseMessage).toBe(
-        'No se encontró tipo de movimiento de ajuste en la base de datos',
+      await expect(service.submitRandomCount(dto, 1)).rejects.toThrow(
+        new InternalServerErrorException(
+          'No se encontró el tipo de movimiento de ajuste en la base de datos.',
+        ),
       );
       expect(mockInventoryRepository.save).not.toHaveBeenCalled();
     });
@@ -501,16 +502,14 @@ describe('InventoryService', () => {
   // ─── getInventoryById ────────────────────────────────────────────────────────
 
   describe('getInventoryById', () => {
-    it('devuelve 404 cuando el ajuste no existe', async () => {
+    it('lanza NotFoundException (404) cuando el ajuste no existe', async () => {
       mockInventoryRepository.createQueryBuilder.mockReturnValue(
         buildQueryBuilderMock(null),
       );
 
-      const result = await service.getInventoryById({ id: 99 });
-
-      expect(result.serverResponseCode).toBe(404);
-      expect(result.serverResponseMessage).toBe('Inventory not found');
-      expect(result.data).toBeNull();
+      await expect(service.getInventoryById({ id: 99 })).rejects.toThrow(
+        new NotFoundException('Ajuste de inventario no encontrado.'),
+      );
       expect(
         mockInventoryDetailsRepository.createQueryBuilder,
       ).not.toHaveBeenCalled();
@@ -580,7 +579,7 @@ describe('InventoryService', () => {
       );
 
       expect(result.serverResponseCode).toBe(201);
-      expect(result.serverResponseMessage).toBe('Inventory created');
+      expect(result.serverResponseMessage).toBe('Ajuste de inventario creado.');
       expect(mockInventoryRepository.save).toHaveBeenCalledTimes(1);
       expect(mockInventoryDetailsRepository.save).toHaveBeenCalledTimes(1);
       // stock 10 + 5 entradas - 2 salidas = 13
@@ -680,31 +679,27 @@ describe('InventoryService', () => {
   // ─── lookupBySku ─────────────────────────────────────────────────────────────
 
   describe('lookupBySku', () => {
-    it('devuelve 400 cuando el sku viene vacio', async () => {
-      const result = await service.lookupBySku('   ');
-
-      expect(result.serverResponseCode).toBe(400);
-      expect(result.serverResponseMessage).toBe('SKU requerido');
-      expect(result.data).toBeNull();
+    it('lanza BadRequestException (400) cuando el sku viene vacio', async () => {
+      await expect(service.lookupBySku('   ')).rejects.toThrow(
+        new BadRequestException('El SKU es obligatorio.'),
+      );
       expect(mockProductsRepository.createQueryBuilder).not.toHaveBeenCalled();
     });
 
-    it('devuelve 400 cuando el sku no se envia', async () => {
-      const result = await service.lookupBySku(undefined as any);
-
-      expect(result.serverResponseCode).toBe(400);
+    it('lanza BadRequestException (400) cuando el sku no se envia', async () => {
+      await expect(service.lookupBySku(undefined as any)).rejects.toThrow(
+        BadRequestException,
+      );
     });
 
-    it('devuelve 404 cuando no hay producto activo con ese sku', async () => {
+    it('lanza NotFoundException (404) cuando no hay producto activo con ese sku', async () => {
       mockProductsRepository.createQueryBuilder.mockReturnValue(
         buildQueryBuilderMock(null),
       );
 
-      const result = await service.lookupBySku('NOEXISTE');
-
-      expect(result.serverResponseCode).toBe(404);
-      expect(result.serverResponseMessage).toBe('Producto no encontrado');
-      expect(result.data).toBeNull();
+      await expect(service.lookupBySku('NOEXISTE')).rejects.toThrow(
+        new NotFoundException('Producto no encontrado.'),
+      );
     });
 
     it('busca por codigo interno o de barras, solo activos y sin espacios', async () => {
@@ -721,7 +716,7 @@ describe('InventoryService', () => {
         activo: true,
       });
       expect(result.serverResponseCode).toBe(200);
-      expect(result.serverResponseMessage).toBe('Producto encontrado');
+      expect(result.serverResponseMessage).toBe('Producto encontrado.');
       expect(result.data).toEqual(mockProduct);
     });
   });

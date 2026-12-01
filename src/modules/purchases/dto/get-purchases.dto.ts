@@ -5,14 +5,14 @@ export class GetPurchasesDto {
   // month and year are required
 
   @ApiProperty({
-    description: 'month',
+    description: 'Mes',
     example: 3,
   })
   @IsNotEmpty()
   month: number;
 
   @ApiProperty({
-    description: 'year',
+    description: 'Año',
     example: 2025,
   })
   @IsNotEmpty()

@@ -3,7 +3,10 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { HttpService } from '@nestjs/axios';
 import { of, throwError } from 'rxjs';
-import { InternalServerErrorException } from '@nestjs/common';
+import {
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import { MercadoLibreService } from './mercado-libre.service';
 import { MercadoLibreAuthService } from './mercado-libre-auth.service';
 import { ProductSyncService } from './product-sync.service';
@@ -186,6 +189,26 @@ describe('MercadoLibreService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+
+  describe('getVentaMlById', () => {
+    it('devuelve la venta ML con sus detalles', async () => {
+      const venta = { id: 5, detalles: [] };
+      mockVentaMlRepository.findOne.mockResolvedValue(venta);
+
+      const result = await service.getVentaMlById(5);
+
+      expect(result.serverResponseCode).toBe(200);
+      expect(result.data).toBe(venta);
+    });
+
+    it('lanza NotFoundException (404) cuando la venta ML no existe', async () => {
+      mockVentaMlRepository.findOne.mockResolvedValue(null);
+
+      await expect(service.getVentaMlById(999)).rejects.toThrow(
+        new NotFoundException('Venta ML no encontrada.'),
+      );
+    });
   });
 
   describe('getVentasMl', () => {

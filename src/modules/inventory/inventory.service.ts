@@ -1,4 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ProductMovementDetail } from '../products-movements/entities/product_movement_detail.entity';
 import { ProductMovementType } from '../products-movements/entities/product_movement_type.entity';
 import { Products } from '../products/entities/products.entity';
@@ -51,7 +56,7 @@ export class InventoryService {
       .getManyAndCount();
     return {
       serverResponseCode: 200,
-      serverResponseMessage: 'Inventory fetched successfully',
+      serverResponseMessage: 'Ajustes de inventario obtenidos.',
       data: data,
       count: count,
     };
@@ -69,11 +74,7 @@ export class InventoryService {
     );
     const data = await queryBuilder.getOne();
     if (!data) {
-      return {
-        serverResponseCode: 404,
-        serverResponseMessage: 'Inventory not found',
-        data: null,
-      };
+      throw new NotFoundException('Ajuste de inventario no encontrado.');
     }
     const queryBuilderDetails =
       this.inventoryDetailsRepository.createQueryBuilder('inventoryDetails');
@@ -86,7 +87,7 @@ export class InventoryService {
 
     return {
       serverResponseCode: 200,
-      serverResponseMessage: 'Inventory fetched successfully',
+      serverResponseMessage: 'Ajuste de inventario obtenido.',
       data: data,
       inventoryDetails: inventoryDetails,
     };
@@ -145,7 +146,7 @@ export class InventoryService {
 
     return {
       serverResponseCode: 201,
-      serverResponseMessage: 'Inventory created',
+      serverResponseMessage: 'Ajuste de inventario creado.',
       data: inventory,
     };
   }
@@ -165,18 +166,16 @@ export class InventoryService {
       .getMany();
 
     if (candidates.length === 0) {
-      return {
-        serverResponseCode: 404,
-        serverResponseMessage: 'No hay productos con stock pendiente de contar',
-        data: null,
-      };
+      throw new NotFoundException(
+        'No hay productos con stock pendiente de contar.',
+      );
     }
 
     const product = candidates[Math.floor(Math.random() * candidates.length)];
 
     return {
       serverResponseCode: 200,
-      serverResponseMessage: 'Producto obtenido exitosamente',
+      serverResponseMessage: 'Producto obtenido.',
       data: product,
     };
   }
@@ -187,11 +186,7 @@ export class InventoryService {
     });
 
     if (!product) {
-      return {
-        serverResponseCode: 404,
-        serverResponseMessage: 'Producto no encontrado',
-        data: null,
-      };
+      throw new NotFoundException('Producto no encontrado.');
     }
 
     const now = new Date();
@@ -211,12 +206,10 @@ export class InventoryService {
         .getOne();
 
       if (!movementType) {
-        return {
-          serverResponseCode: 404,
-          serverResponseMessage:
-            'No se encontró tipo de movimiento de ajuste en la base de datos',
-          data: null,
-        };
+        // Falta configuración en la base de datos: no es un error del usuario
+        throw new InternalServerErrorException(
+          'No se encontró el tipo de movimiento de ajuste en la base de datos.',
+        );
       }
 
       const user = await this.userRepository.findOne({
@@ -315,11 +308,7 @@ export class InventoryService {
 
   async lookupBySku(sku: string) {
     if (!sku || sku.trim() === '') {
-      return {
-        serverResponseCode: 400,
-        serverResponseMessage: 'SKU requerido',
-        data: null,
-      };
+      throw new BadRequestException('El SKU es obligatorio.');
     }
 
     const product = await this.productsRepository
@@ -331,16 +320,12 @@ export class InventoryService {
       .getOne();
 
     if (!product) {
-      return {
-        serverResponseCode: 404,
-        serverResponseMessage: 'Producto no encontrado',
-        data: null,
-      };
+      throw new NotFoundException('Producto no encontrado.');
     }
 
     return {
       serverResponseCode: 200,
-      serverResponseMessage: 'Producto encontrado',
+      serverResponseMessage: 'Producto encontrado.',
       data: product,
     };
   }

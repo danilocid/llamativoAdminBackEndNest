@@ -87,7 +87,7 @@ export class ReceptionsService {
       where: { rut: t.rut },
     });
     if (!entity) {
-      throw new NotFoundException('Entity not found');
+      throw new NotFoundException('Proveedor no encontrado.');
     }
     reception.proveedor = entity;
     //validate document type
@@ -95,7 +95,7 @@ export class ReceptionsService {
       where: { id: t.tipoDocumento },
     });
     if (!documentType) {
-      throw new NotFoundException('Document type not found');
+      throw new NotFoundException('Tipo de documento no encontrado.');
     }
     reception.tipo_documento = documentType;
     reception.documento = t.documento;

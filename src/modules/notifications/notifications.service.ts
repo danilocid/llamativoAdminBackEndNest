@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, LessThan } from 'typeorm';
 import { Notification } from './entities/notification.entity';
@@ -104,11 +104,7 @@ export class NotificationsService {
       where: { id },
     });
     if (!notification) {
-      return {
-        serverResponseCode: 404,
-        serverResponseMessage: 'Notificación no encontrada.',
-        data: null,
-      };
+      throw new NotFoundException('Notificación no encontrada.');
     }
     if (notification.readed === false) {
       notification.readed = true;

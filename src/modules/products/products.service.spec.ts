@@ -7,7 +7,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { NotificationsService } from '../notifications/notifications.service';
 import { MercadoLibreService } from '../mercado-libre/mercado-libre.service';
 import { GoogleLoggingService } from 'src/common/services/google-logging.service';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { WoocommerceService } from '../woocommerce/woocommerce.service';
@@ -374,10 +374,11 @@ describe('ProductsService', () => {
         mockProduct,
       ] as Products[]);
 
-      const result = await service.createProduct(createProductDto);
-
-      expect(result.serverResponseCode).toBe(400);
-      expect(result.serverResponseMessage).toBe('Producto ya existe.');
+      await expect(service.createProduct(createProductDto)).rejects.toThrow(
+        new BadRequestException(
+          'Ya existe un producto con ese código interno o código de barras.',
+        ),
+      );
     });
   });
 
@@ -438,10 +439,11 @@ describe('ProductsService', () => {
         cloneProduct(existingProduct),
       ]);
 
-      const result = await service.updateProduct(updateProductDto);
-
-      expect(result.serverResponseCode).toBe(400);
-      expect(result.serverResponseMessage).toBe('Producto ya existe.');
+      await expect(service.updateProduct(updateProductDto)).rejects.toThrow(
+        new BadRequestException(
+          'Ya existe un producto con ese código interno o código de barras.',
+        ),
+      );
     });
 
     it('should generate barcode when empty', async () => {

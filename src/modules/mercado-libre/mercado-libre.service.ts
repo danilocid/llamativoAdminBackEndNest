@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
@@ -607,12 +608,11 @@ export class MercadoLibreService {
 
     const sellerId = userResponse.data?.id;
     if (!sellerId) {
-      console.log(userResponse.data);
-      return {
-        serverResponseCode: 400,
-        serverResponseMessage: 'No se pudo obtener el ID del vendedor',
-        data: null,
-      };
+      console.warn(userResponse.data);
+      // Falla de la API de Mercado Libre (servicio externo): 502
+      throw new BadGatewayException(
+        'No se pudo obtener el ID del vendedor desde Mercado Libre.',
+      );
     }
 
     const url = `https://api.mercadolibre.com/orders/search?seller=${sellerId}&sort=date_desc&limit=5`;
@@ -843,11 +843,9 @@ export class MercadoLibreService {
         'syncSales',
         'mercado-libre',
       );
-      return {
-        serverResponseCode: 500,
-        serverResponseMessage: 'Error al sincronizar ventas: ' + error.message,
-        data: null,
-      };
+      throw new InternalServerErrorException(
+        'Error al sincronizar ventas: ' + error.message,
+      );
     }
   }
 
@@ -907,11 +905,7 @@ export class MercadoLibreService {
     });
 
     if (!venta) {
-      return {
-        serverResponseCode: 404,
-        serverResponseMessage: 'Venta ML no encontrada',
-        data: null,
-      };
+      throw new NotFoundException('Venta ML no encontrada.');
     }
 
     return {
