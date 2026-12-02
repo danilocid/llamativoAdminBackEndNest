@@ -113,6 +113,12 @@ ML_REDIRECT_URI=tu_redirect_uri
 
 # Servicio de scraping del RCV (llamativoAdminRcvScrapp)
 # Solo recibe los registros: el scraping se dispara desde el propio servicio
+
+# QZ Tray (opcionales): firma de la impresión directa de etiquetas
+# PEM, PEM con 
+ escapados, o el PEM codificado en base64 (recomendado en Cloud Run)
+QZ_CERTIFICATE=certificado_publico
+QZ_PRIVATE_KEY=llave_privada
 ```
 
 ### Credenciales de Google Cloud
@@ -249,6 +255,14 @@ Parámetros de Telegram usados por los avisos:
 
 Cuando ambos tienen valor, cada **nueva venta de Mercado Libre** y cada
 **nueva compra registrada desde el RCV** genera también un mensaje en el chat.
+
+### Impresión (QZ Tray)
+
+- `GET /print/certificate` - Certificado público que el frontend entrega a QZ Tray
+- `POST /print/sign` - Firma (SHA512/RSA) el texto que entrega QZ Tray (`{ request }`)
+
+Requieren `QZ_CERTIFICATE` y `QZ_PRIVATE_KEY`; sin ellas responden 503 y el
+frontend imprime en modo anónimo (QZ Tray pide confirmación en cada impresión).
 
 ### Ventas
 

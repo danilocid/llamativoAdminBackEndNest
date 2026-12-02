@@ -7,6 +7,12 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.26] - 2026-12-02
+
+### Added
+- Módulo `print` para firmar las solicitudes de QZ Tray (impresión directa de etiquetas desde el frontend): `GET /print/certificate` y `POST /print/sign` (SHA512/RSA, con JWT)
+- Variables de entorno opcionales `QZ_CERTIFICATE` y `QZ_PRIVATE_KEY` (PEM o PEM en base64); sin ellas los endpoints responden 503 y el frontend imprime en modo anónimo
+
 ## [2.0.25] - 2026-11-30
 
 ### Fixed

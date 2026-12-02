@@ -18,6 +18,7 @@ import { MercadoLibreModule } from './modules/mercado-libre/mercado-libre.module
 import { WoocommerceModule } from './modules/woocommerce/woocommerce.module';
 import { GoogleLoggingModule } from './common/services/google-logging.module';
 import { SettingsModule } from './modules/settings/settings.module';
+import { PrintModule } from './modules/print/print.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { SettingsModule } from './modules/settings/settings.module';
     MercadoLibreModule,
     WoocommerceModule,
     SettingsModule,
+    PrintModule,
   ],
   controllers: [],
   providers: [
