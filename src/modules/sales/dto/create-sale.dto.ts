@@ -1,41 +1,62 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsArray, IsNumber, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  ArrayNotEmpty,
+  IsArray,
+  IsInt,
+  IsNumber,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 
 export class CreateSaleProductDto {
   @ApiProperty({
     description: 'id del producto',
     example: 1,
   })
+  @IsInt({ message: 'El id del producto debe ser un número entero' })
+  @Min(1, { message: 'El id del producto no es válido' })
   articulo: number;
 
   @ApiProperty({
     description: 'cantidad de productos',
     example: 1,
   })
+  @IsInt({ message: 'La cantidad debe ser un número entero' })
+  @Min(1, { message: 'La cantidad debe ser al menos 1' })
   cantidad: number;
 
   @ApiProperty({
     description: 'precio neto del producto',
     example: 1000,
   })
+  @IsNumber({}, { message: 'El precio neto debe ser un número' })
+  @Min(0, { message: 'El precio neto no puede ser negativo' })
   precio_neto: number;
 
   @ApiProperty({
     description: 'precio impuesto del producto',
     example: 190,
   })
+  @IsNumber({}, { message: 'El impuesto del precio debe ser un número' })
+  @Min(0, { message: 'El impuesto del precio no puede ser negativo' })
   precio_imp: number;
 
   @ApiProperty({
     description: 'costo neto del producto',
     example: 500,
   })
+  @IsNumber({}, { message: 'El costo neto debe ser un número' })
+  @Min(0, { message: 'El costo neto no puede ser negativo' })
   costo_neto: number;
 
   @ApiProperty({
     description: 'costo impuesto del producto',
     example: 95,
   })
+  @IsNumber({}, { message: 'El impuesto del costo debe ser un número' })
+  @Min(0, { message: 'El impuesto del costo no puede ser negativo' })
   costo_imp: number;
 }
 
@@ -44,6 +65,7 @@ export class CreateSaleExtraCostDto {
     description: 'id del costo extra',
     example: 1,
   })
+  @IsInt({ message: 'El id del costo extra debe ser un número entero' })
   id: number;
 
   //valor del costo extra
@@ -51,6 +73,7 @@ export class CreateSaleExtraCostDto {
     description: 'valor del costo extra',
     example: 1000,
   })
+  @IsNumber({}, { message: 'El valor del costo extra debe ser un número' })
   value: number;
 }
 export class CreateSaleDto {
@@ -152,6 +175,9 @@ export class CreateSaleDto {
     type: [CreateSaleProductDto],
   })
   @IsArray()
+  @ArrayNotEmpty({ message: 'La venta debe tener al menos un producto' })
+  @ValidateNested({ each: true })
+  @Type(() => CreateSaleProductDto)
   productos: CreateSaleProductDto[];
 
   @ApiProperty({
@@ -159,5 +185,7 @@ export class CreateSaleDto {
     type: [CreateSaleExtraCostDto],
   })
   @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CreateSaleExtraCostDto)
   extraCosts: CreateSaleExtraCostDto[];
 }

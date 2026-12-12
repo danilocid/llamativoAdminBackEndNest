@@ -404,7 +404,8 @@ export class WoocommerceService {
         // estaba publicado
         if (product.publicado_ps) {
           product.publicado_ps = false;
-          await this.productsRepo.save(product);
+          // update() solo escribe esta columna: no pisa el stock
+          await this.productsRepo.update(product.id, { publicado_ps: false });
           publicacionesFaltantes++;
           productosSinPublicacion.push(
             `${product.descripcion} (SKU ${product.cod_interno})`,
@@ -889,7 +890,12 @@ export class WoocommerceService {
     dbProduct.publicado_ps = true;
     dbProduct.id_ps = nextId;
     dbProduct.enlace_ps = nextLink;
-    await this.productsRepo.save(dbProduct);
+    // update() solo escribe estas columnas: no pisa el stock
+    await this.productsRepo.update(dbProduct.id, {
+      publicado_ps: true,
+      id_ps: nextId,
+      enlace_ps: nextLink,
+    });
   }
 
   private async createActionNotification(

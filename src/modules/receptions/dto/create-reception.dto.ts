@@ -1,25 +1,35 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsArray, IsNotEmpty, IsNumber, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  ArrayNotEmpty,
+  IsArray,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsString,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 
 export class ProductReceptionDto {
   @ApiProperty()
-  @IsNotEmpty()
-  @IsNumber()
+  @IsInt({ message: 'El id del producto debe ser un número entero' })
+  @Min(1, { message: 'El id del producto no es válido' })
   id: number;
 
   @ApiProperty()
-  @IsNotEmpty()
-  @IsNumber()
+  @IsNumber({}, { message: 'El costo neto debe ser un número' })
+  @Min(0, { message: 'El costo neto no puede ser negativo' })
   costo_neto: number;
 
   @ApiProperty()
-  @IsNotEmpty()
-  @IsNumber()
+  @IsNumber({}, { message: 'El impuesto del costo debe ser un número' })
+  @Min(0, { message: 'El impuesto del costo no puede ser negativo' })
   costo_imp: number;
 
   @ApiProperty()
-  @IsNotEmpty()
-  @IsNumber()
+  @IsInt({ message: 'Las unidades deben ser un número entero' })
+  @Min(1, { message: 'Las unidades deben ser al menos 1' })
   unidades: number;
 }
 
@@ -44,9 +54,11 @@ export class CreateReceptionDto {
   @IsNumber()
   totalCostoImp: number;
 
-  @ApiProperty()
+  @ApiProperty({ type: [ProductReceptionDto] })
   @IsArray()
-  @IsNotEmpty()
+  @ArrayNotEmpty({ message: 'La recepción debe tener al menos un producto' })
+  @ValidateNested({ each: true })
+  @Type(() => ProductReceptionDto)
   products: ProductReceptionDto[];
 
   @ApiProperty()

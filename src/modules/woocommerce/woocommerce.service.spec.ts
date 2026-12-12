@@ -49,6 +49,7 @@ describe('WoocommerceService', () => {
 
   const mockProductsRepo: any = {
     save: jest.fn(),
+    update: jest.fn(),
     createQueryBuilder: jest.fn(),
     find: jest.fn(),
   };
@@ -515,7 +516,9 @@ describe('WoocommerceService', () => {
     it('marca como no publicado el producto que ya no existe en la tienda', async () => {
       mockHttpService.get.mockReturnValue(
         of({
-          data: [{ id: 10, sku: 'OTRO', manage_stock: true, stock_quantity: 1 }],
+          data: [
+            { id: 10, sku: 'OTRO', manage_stock: true, stock_quantity: 1 },
+          ],
           headers: {},
         }),
       );
@@ -534,9 +537,11 @@ describe('WoocommerceService', () => {
       const result = await service.revisarStocksDesdeBaseDeDatos();
 
       expect(result.publicacionesFaltantes).toBe(1);
-      expect(mockProductsRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 5, publicado_ps: false }),
-      );
+      // update() acotado: no reescribe el stock leído al inicio del job
+      expect(mockProductsRepo.update).toHaveBeenCalledWith(5, {
+        publicado_ps: false,
+      });
+      expect(mockProductsRepo.save).not.toHaveBeenCalled();
       expect(mockNotificationRepo.save).toHaveBeenCalledWith(
         expect.objectContaining({
           title: 'Producto sin publicación en WooCommerce',
@@ -548,7 +553,9 @@ describe('WoocommerceService', () => {
     it('ignora los productos ausentes que no estaban publicados', async () => {
       mockHttpService.get.mockReturnValue(
         of({
-          data: [{ id: 10, sku: 'OTRO', manage_stock: true, stock_quantity: 1 }],
+          data: [
+            { id: 10, sku: 'OTRO', manage_stock: true, stock_quantity: 1 },
+          ],
           headers: {},
         }),
       );
@@ -567,6 +574,7 @@ describe('WoocommerceService', () => {
 
       expect(result.publicacionesFaltantes).toBe(0);
       expect(mockProductsRepo.save).not.toHaveBeenCalled();
+      expect(mockProductsRepo.update).not.toHaveBeenCalled();
       expect(mockNotificationRepo.save).not.toHaveBeenCalled();
     });
 

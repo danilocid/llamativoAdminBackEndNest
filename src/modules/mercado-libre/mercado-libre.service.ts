@@ -1,5 +1,6 @@
 import {
   BadGatewayException,
+  BadRequestException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
@@ -8,8 +9,9 @@ import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { GoogleLoggingService } from '../../common/services/google-logging.service';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { Products } from '../products/entities/products.entity';
+import { descontarStock } from '../../common/utils/stock.util';
 import { Notification } from '../notifications/entities/notification.entity';
 import { VentaMl } from './entities/venta-ml.entity';
 import { DetalleVentaMl } from './entities/detalle-venta-ml.entity';
@@ -68,6 +70,7 @@ export class MercadoLibreService {
     private readonly productMovementDetailRepository: Repository<ProductMovementDetail>,
     @InjectRepository(ProductMovementType)
     private readonly productMovementTypeRepository: Repository<ProductMovementType>,
+    private readonly dataSource: DataSource,
   ) {}
 
   private async limitNotifications() {
@@ -529,7 +532,9 @@ export class MercadoLibreService {
       );
       // Actualizar el enlace en la base de datos
       product.enlace_ml = productDetails.permalink;
-      await this.productsRepository.save(product);
+      await this.productsRepository.update(product.id, {
+        enlace_ml: product.enlace_ml,
+      });
     }
   }
 
@@ -564,7 +569,13 @@ export class MercadoLibreService {
             productBySku.enlace_ml = productDetails.data.permalink;
             productBySku.publicado = true;
 
-            await this.productsRepository.save(productBySku);
+            // update() solo escribe estas columnas: no pisa el stock
+            await this.productsRepository.update(productBySku.id, {
+              id_variante_ml: productBySku.id_variante_ml,
+              id_ml: productBySku.id_ml,
+              enlace_ml: productBySku.enlace_ml,
+              publicado: true,
+            });
 
             await this.googleLoggingService.log(
               'Producto encontrado por SKU y actualizado',
@@ -712,7 +723,12 @@ export class MercadoLibreService {
           const cambioComision = ventaMl.comision_ml !== comisionMl;
           const cambioEnvio = costoEnvio && ventaMl.costo_envio !== costoEnvio;
 
-          if (cambioEstado || cambioComprador || cambioComision || cambioEnvio) {
+          if (
+            cambioEstado ||
+            cambioComprador ||
+            cambioComision ||
+            cambioEnvio
+          ) {
             ventaMl.estado = order.status;
             ventaMl.comprador_nombre = compradorNombre;
             ventaMl.fecha_sync = new Date();
@@ -1046,93 +1062,126 @@ export class MercadoLibreService {
       totalCostoImp += p.costo_imp * p.cantidad;
     }
 
-    // Crear venta
-    const sale = new Sales();
-    sale.documento = dto.documento;
-    sale.tipo_documento = documentType;
-    sale.cliente = client;
-    sale.medio_pago = paymentMethod;
-    sale.monto_neto = totalNeto;
-    sale.monto_imp = totalImp;
-    sale.costo_neto = totalCostoNeto;
-    sale.costo_imp = totalCostoImp;
-    sale.fecha = new Date();
-    sale.usuario = 1;
+    // Todo lo que escribe va en una transacción: si falla el stock de un
+    // producto no queda una venta a medias.
+    const ventaCreada = await this.dataSource.transaction(async (manager) => {
+      // Crear venta
+      const sale = new Sales();
+      sale.documento = dto.documento;
+      sale.tipo_documento = documentType;
+      sale.cliente = client;
+      sale.medio_pago = paymentMethod;
+      sale.monto_neto = totalNeto;
+      sale.monto_imp = totalImp;
+      sale.costo_neto = totalCostoNeto;
+      sale.costo_imp = totalCostoImp;
+      sale.fecha = new Date();
+      sale.usuario = 1;
 
-    const saleSaved = await this.salesRepository.save(sale);
+      const saleSaved = await manager.getRepository(Sales).save(sale);
 
-    // Guardar detalles, descontar stock y registrar movimientos
-    const productMovementType =
-      await this.productMovementTypeRepository.findOne({
-        where: { tipo_movimiento: 'venta' },
-      });
-
-    for (const prod of productosParaVenta) {
-      const detail = new SalesDetails();
-      detail.venta = saleSaved;
-      detail.articulo = prod.articulo;
-      detail.cantidad = prod.cantidad;
-      detail.precio_neto = prod.precio_neto;
-      detail.precio_imp = prod.precio_imp;
-      detail.costo_neto = prod.costo_neto;
-      detail.costo_imp = prod.costo_imp;
-      await this.salesDetailsRepository.save(detail);
-
-      // Descontar stock
-      prod.articulo.stock = prod.articulo.stock - prod.cantidad;
-      await this.productsRepository.save(prod.articulo);
-
-      // Registrar movimiento
-      const productMovementDetail = new ProductMovementDetail();
-      productMovementDetail.producto = prod.articulo;
-      productMovementDetail.cantidad = prod.cantidad;
-      productMovementDetail.createdAt = new Date();
-      productMovementDetail.movimiento = productMovementType;
-      productMovementDetail.id_movimiento = saleSaved.id;
-      await this.productMovementDetailRepository.save(productMovementDetail);
-    }
-
-    // Crear costos extra si hay costo de envío o comisión ML
-    if (ventaMl.costo_envio && ventaMl.costo_envio > 0) {
-      let costoEnvioType = await this.salesExtraCostsRepository.findOne({
-        where: { name: 'Envío ML' },
-      });
-      if (!costoEnvioType) {
-        costoEnvioType = await this.salesExtraCostsRepository.save({
-          name: 'Envío ML',
+      // Guardar detalles, descontar stock y registrar movimientos
+      const productMovementType = await manager
+        .getRepository(ProductMovementType)
+        .findOne({
+          where: { tipo_movimiento: 'venta' },
         });
-      }
-      const extraCostEnvio = new SalesExtraCostDetails();
-      extraCostEnvio.venta = saleSaved;
-      extraCostEnvio.costo_extra = costoEnvioType;
-      extraCostEnvio.monto = ventaMl.costo_envio;
-      await this.salesExtraCostDetailsRepository.save(extraCostEnvio);
-    }
 
-    if (ventaMl.comision_ml && ventaMl.comision_ml > 0) {
-      let comisionType = await this.salesExtraCostsRepository.findOne({
-        where: { name: 'Comisión ML' },
-      });
-      if (!comisionType) {
-        comisionType = await this.salesExtraCostsRepository.save({
-          name: 'Comisión ML',
-        });
-      }
-      const extraCostComision = new SalesExtraCostDetails();
-      extraCostComision.venta = saleSaved;
-      extraCostComision.costo_extra = comisionType;
-      extraCostComision.monto = ventaMl.comision_ml;
-      await this.salesExtraCostDetailsRepository.save(extraCostComision);
-    }
+      for (const prod of productosParaVenta) {
+        const detail = new SalesDetails();
+        detail.venta = saleSaved;
+        detail.articulo = prod.articulo;
+        detail.cantidad = prod.cantidad;
+        detail.precio_neto = prod.precio_neto;
+        detail.precio_imp = prod.precio_imp;
+        detail.costo_neto = prod.costo_neto;
+        detail.costo_imp = prod.costo_imp;
+        await manager.getRepository(SalesDetails).save(detail);
 
-    // Vincular venta ML con la venta creada
-    ventaMl.venta_id = saleSaved.id;
-    await this.ventaMlRepository.save(ventaMl);
+        // Descontar stock de forma atómica: falla si no alcanza
+        const descontado = await descontarStock(
+          manager,
+          prod.articulo.id,
+          prod.cantidad,
+        );
+        if (!descontado) {
+          throw new BadRequestException(
+            `Stock insuficiente para "${prod.articulo.descripcion}" (requerido: ${prod.cantidad})`,
+          );
+        }
+
+        // Registrar movimiento
+        const productMovementDetail = new ProductMovementDetail();
+        productMovementDetail.producto = prod.articulo;
+        productMovementDetail.cantidad = prod.cantidad;
+        productMovementDetail.createdAt = new Date();
+        productMovementDetail.movimiento = productMovementType;
+        productMovementDetail.id_movimiento = saleSaved.id;
+        await manager
+          .getRepository(ProductMovementDetail)
+          .save(productMovementDetail);
+      }
+
+      // Crear costos extra si hay costo de envío o comisión ML
+      if (ventaMl.costo_envio && ventaMl.costo_envio > 0) {
+        let costoEnvioType = await manager
+          .getRepository(SalesExtraCosts)
+          .findOne({
+            where: { name: 'Envío ML' },
+          });
+        if (!costoEnvioType) {
+          costoEnvioType = await manager.getRepository(SalesExtraCosts).save({
+            name: 'Envío ML',
+          });
+        }
+        const extraCostEnvio = new SalesExtraCostDetails();
+        extraCostEnvio.venta = saleSaved;
+        extraCostEnvio.costo_extra = costoEnvioType;
+        extraCostEnvio.monto = ventaMl.costo_envio;
+        await manager.getRepository(SalesExtraCostDetails).save(extraCostEnvio);
+      }
+
+      if (ventaMl.comision_ml && ventaMl.comision_ml > 0) {
+        let comisionType = await manager
+          .getRepository(SalesExtraCosts)
+          .findOne({
+            where: { name: 'Comisión ML' },
+          });
+        if (!comisionType) {
+          comisionType = await manager.getRepository(SalesExtraCosts).save({
+            name: 'Comisión ML',
+          });
+        }
+        const extraCostComision = new SalesExtraCostDetails();
+        extraCostComision.venta = saleSaved;
+        extraCostComision.costo_extra = comisionType;
+        extraCostComision.monto = ventaMl.comision_ml;
+        await manager
+          .getRepository(SalesExtraCostDetails)
+          .save(extraCostComision);
+      }
+
+      // Vincular venta ML con la venta creada. El WHERE venta_id IS NULL evita
+      // que dos asociaciones simultáneas de la misma venta ML pasen las dos.
+      const vinculo = await manager
+        .createQueryBuilder()
+        .update(VentaMl)
+        .set({ venta_id: saleSaved.id })
+        .where('id = :id AND venta_id IS NULL', { id: ventaMl.id })
+        .execute();
+      if (!vinculo.affected) {
+        throw new BadRequestException(
+          'Esta venta ML ya está asociada a una venta del sistema',
+        );
+      }
+      ventaMl.venta_id = saleSaved.id;
+      return saleSaved;
+    });
 
     return {
       serverResponseCode: 200,
       serverResponseMessage: 'Venta ML asociada correctamente',
-      data: { venta_id: saleSaved.id },
+      data: { venta_id: ventaCreada.id },
     };
   }
 

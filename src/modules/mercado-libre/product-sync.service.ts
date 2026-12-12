@@ -47,7 +47,13 @@ export class ProductSyncService {
             productBySku.enlace_ml = productDetails.data.permalink;
             productBySku.publicado = true;
 
-            await this.productsRepository.save(productBySku);
+            // update() solo escribe estas columnas: no pisa el stock
+            await this.productsRepository.update(productBySku.id, {
+              id_variante_ml: productBySku.id_variante_ml,
+              id_ml: productBySku.id_ml,
+              enlace_ml: productBySku.enlace_ml,
+              publicado: true,
+            });
 
             await this.googleLoggingService.log(
               'Producto encontrado por SKU y actualizado (variant)',
@@ -76,7 +82,11 @@ export class ProductSyncService {
             productBySku.enlace_ml = productDetails.data.permalink;
             productBySku.publicado = true;
 
-            await this.productsRepository.save(productBySku);
+            await this.productsRepository.update(productBySku.id, {
+              id_ml: productBySku.id_ml,
+              enlace_ml: productBySku.enlace_ml,
+              publicado: true,
+            });
 
             await this.googleLoggingService.log(
               'Producto encontrado por SKU y actualizado (no variant)',
@@ -225,7 +235,9 @@ export class ProductSyncService {
 
       // Actualizar el enlace en la base de datos
       product.enlace_ml = productDetails.permalink;
-      await this.productsRepository.save(product);
+      await this.productsRepository.update(product.id, {
+        enlace_ml: product.enlace_ml,
+      });
     }
 
     return {
@@ -279,7 +291,7 @@ export class ProductSyncService {
       // Solo se corrige el flag: id_ml y enlace_ml se conservan para poder
       // identificar qué publicación se cayó y poder reactivarla
       product.publicado = false;
-      await this.productsRepository.save(product);
+      await this.productsRepository.update(product.id, { publicado: false });
       despublicados++;
 
       await this.createProductNotification(

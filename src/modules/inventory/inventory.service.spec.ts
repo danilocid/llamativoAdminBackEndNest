@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { InventoryService } from './inventory.service';
 import { Inventory } from './entities/inventory.entity';
 import { InventoryDetails } from './entities/inventory-details.entity';
@@ -88,12 +88,14 @@ describe('InventoryService', () => {
     skip: jest.fn().mockReturnThis(),
     take: jest.fn().mockReturnThis(),
     getOne: jest.fn().mockResolvedValue(resolvedValue),
-    getMany: jest.fn().mockResolvedValue(
-      resolvedValue == null ? [] : [resolvedValue],
-    ),
-    getManyAndCount: jest.fn().mockResolvedValue(
-      resolvedValue == null ? [[], 0] : [[resolvedValue], 1],
-    ),
+    getMany: jest
+      .fn()
+      .mockResolvedValue(resolvedValue == null ? [] : [resolvedValue]),
+    getManyAndCount: jest
+      .fn()
+      .mockResolvedValue(
+        resolvedValue == null ? [[], 0] : [[resolvedValue], 1],
+      ),
   });
 
   // ─── Repository mocks ────────────────────────────────────────────────────────
@@ -124,6 +126,7 @@ describe('InventoryService', () => {
       take: jest.fn().mockReturnThis(),
     })) as jest.Mock,
     save: jest.fn(),
+    update: jest.fn(),
     findOne: jest.fn(),
   };
 
@@ -138,6 +141,24 @@ describe('InventoryService', () => {
 
   const mockUserRepository = {
     findOne: jest.fn(),
+  };
+
+  // La transacción entrega un manager cuyo getRepository() devuelve los mismos
+  // mocks de repositorio que usa el resto de los tests
+  const repositorioPorEntidad = new Map<unknown, unknown>([
+    [Inventory, mockInventoryRepository],
+    [InventoryDetails, mockInventoryDetailsRepository],
+    [Products, mockProductsRepository],
+    [ProductMovementDetail, mockProductMovementDetailRepository],
+    [ProductMovementType, mockProductMovementTypeRepository],
+    [User, mockUserRepository],
+  ]);
+  const mockDataSource = {
+    transaction: jest.fn((cb: (manager: unknown) => unknown) =>
+      cb({
+        getRepository: (entidad: unknown) => repositorioPorEntidad.get(entidad),
+      }),
+    ),
   };
 
   // ─── Setup ───────────────────────────────────────────────────────────────────
@@ -170,6 +191,7 @@ describe('InventoryService', () => {
           provide: getRepositoryToken(User),
           useValue: mockUserRepository,
         },
+        { provide: DataSource, useValue: mockDataSource },
       ],
     }).compile();
 
@@ -219,7 +241,9 @@ describe('InventoryService', () => {
       );
 
       await expect(service.getNextProductToCount()).rejects.toThrow(
-        new NotFoundException('No hay productos con stock pendiente de contar.'),
+        new NotFoundException(
+          'No hay productos con stock pendiente de contar.',
+        ),
       );
     });
 
@@ -269,7 +293,8 @@ describe('InventoryService', () => {
       expect(result.serverResponseCode).toBe(200);
       expect(result.adjustmentCreated).toBe(false);
       expect(result.data).toBeNull();
-      expect(mockProductsRepository.save).toHaveBeenCalledTimes(1);
+      expect(mockProductsRepository.update).toHaveBeenCalledTimes(1);
+      expect(mockProductsRepository.save).not.toHaveBeenCalled();
       expect(mockInventoryRepository.save).not.toHaveBeenCalled();
     });
 
@@ -283,7 +308,8 @@ describe('InventoryService', () => {
       await service.submitRandomCount(dto, 1);
       const after = new Date();
 
-      const savedProduct = mockProductsRepository.save.mock.calls[0][0];
+      const [id, savedProduct] = mockProductsRepository.update.mock.calls[0];
+      expect(id).toBe(1);
       expect(savedProduct.last_cont.getTime()).toBeGreaterThanOrEqual(
         before.getTime(),
       );
@@ -360,7 +386,7 @@ describe('InventoryService', () => {
       const dto: SubmitCountDto = { product_id: 1, stock_counted: 4 };
       await service.submitRandomCount(dto, 1);
 
-      const savedProduct = mockProductsRepository.save.mock.calls[0][0];
+      const savedProduct = mockProductsRepository.update.mock.calls[0][1];
       expect(savedProduct.stock).toBe(4);
     });
 
@@ -379,7 +405,7 @@ describe('InventoryService', () => {
       const dto: SubmitCountDto = { product_id: 1, stock_counted: -5 };
       await service.submitRandomCount(dto, 1);
 
-      const savedProduct = mockProductsRepository.save.mock.calls[0][0];
+      const savedProduct = mockProductsRepository.update.mock.calls[0][1];
       expect(savedProduct.stock).toBe(0);
     });
 
@@ -561,7 +587,9 @@ describe('InventoryService', () => {
         i.id = 5;
         return i;
       });
-      mockInventoryDetailsRepository.save.mockImplementation(async (d: any) => d);
+      mockInventoryDetailsRepository.save.mockImplementation(
+        async (d: any) => d,
+      );
       mockProductMovementDetailRepository.save.mockImplementation(
         async (d: any) => d,
       );
@@ -584,7 +612,12 @@ describe('InventoryService', () => {
       expect(mockInventoryDetailsRepository.save).toHaveBeenCalledTimes(1);
       // stock 10 + 5 entradas - 2 salidas = 13
       expect(product.stock).toBe(13);
-      expect(mockProductsRepository.save).toHaveBeenCalledTimes(1);
+      // update() con solo las columnas que cambian, no save() de la entidad
+      expect(mockProductsRepository.update).toHaveBeenCalledWith(1, {
+        stock: 13,
+        activo: true,
+      });
+      expect(mockProductsRepository.save).not.toHaveBeenCalled();
       expect(mockProductMovementDetailRepository.save).toHaveBeenCalledTimes(1);
     });
 
@@ -627,6 +660,57 @@ describe('InventoryService', () => {
 
       expect(mockInventoryDetailsRepository.save).toHaveBeenCalledTimes(2);
       expect(mockProductMovementDetailRepository.save).toHaveBeenCalledTimes(2);
+    });
+
+    it('bloquea la fila del producto (SELECT ... FOR UPDATE) dentro de una transacción', async () => {
+      const product = { ...mockProduct, stock: 5, activo: true };
+      prepararGuardado(product);
+
+      await service.saveInventory(
+        dtoCon([
+          { id: 1, costo_neto: 100, costo_imp: 19, entradas: 1, salidas: 0 },
+        ]),
+      );
+
+      expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
+      expect(mockProductsRepository.findOne).toHaveBeenCalledWith({
+        where: { id: 1 },
+        lock: { mode: 'pessimistic_write' },
+      });
+    });
+
+    it('lanza NotFoundException (404) y no guarda nada si un producto no existe', async () => {
+      prepararGuardado(null);
+
+      await expect(
+        service.saveInventory(
+          dtoCon([
+            { id: 99, costo_neto: 100, costo_imp: 19, entradas: 1, salidas: 0 },
+          ]),
+        ),
+      ).rejects.toThrow(new NotFoundException('Producto 99 no encontrado.'));
+      expect(mockInventoryRepository.save).not.toHaveBeenCalled();
+      expect(mockProductsRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('suma el mismo producto repetido sobre el stock ya actualizado', async () => {
+      const product = { ...mockProduct, stock: 10, activo: true };
+      prepararGuardado(product);
+
+      await service.saveInventory(
+        dtoCon([
+          { id: 1, costo_neto: 100, costo_imp: 19, entradas: 3, salidas: 0 },
+          { id: 1, costo_neto: 100, costo_imp: 19, entradas: 0, salidas: 1 },
+        ]),
+      );
+
+      // 10 + 3 - 1 = 12, y el producto se bloquea una sola vez
+      expect(product.stock).toBe(12);
+      expect(mockProductsRepository.findOne).toHaveBeenCalledTimes(1);
+      expect(mockProductsRepository.update).toHaveBeenLastCalledWith(1, {
+        stock: 12,
+        activo: true,
+      });
     });
   });
 
@@ -726,8 +810,8 @@ describe('InventoryService', () => {
   describe('submitBulkCount', () => {
     /** Resuelve los productos por id sin depender del orden de las llamadas */
     const resolverPorId = (productos: Record<number, Products>) => {
-      mockProductsRepository.findOne.mockImplementation(async (criterio: any) =>
-        productos[criterio?.where?.id] ?? null,
+      mockProductsRepository.findOne.mockImplementation(
+        async (criterio: any) => productos[criterio?.where?.id] ?? null,
       );
     };
 
@@ -740,7 +824,9 @@ describe('InventoryService', () => {
         i.id = 9;
         return i;
       });
-      mockInventoryDetailsRepository.save.mockImplementation(async (d: any) => d);
+      mockInventoryDetailsRepository.save.mockImplementation(
+        async (d: any) => d,
+      );
       mockProductMovementDetailRepository.save.mockImplementation(
         async (d: any) => d,
       );
@@ -773,6 +859,10 @@ describe('InventoryService', () => {
       expect(guardado.salidas).toBe(0);
       expect(guardado.usuario).toEqual(mockUser);
       expect(p1.stock).toBe(12);
+      expect(mockProductsRepository.update).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ stock: 12 }),
+      );
       expect(p1.last_cont).toBeInstanceOf(Date);
       expect(p2.last_cont).toBeInstanceOf(Date);
     });

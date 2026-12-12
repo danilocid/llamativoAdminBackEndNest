@@ -7,6 +7,24 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.27] - 2026-12-11
+
+### Fixed
+- **Líneas de venta, recepción y ajuste validadas**: los DTOs (`CreateSaleDto`, `CreateReceptionDto`, `SaveInventoryDto`) validan cada línea con `@ValidateNested`: cantidad/unidades entera ≥ 1, entradas/salidas enteras ≥ 0 y montos ≥ 0. Antes una venta con cantidad negativa sumaba stock
+- **Stock en transacciones y sin pisarse**: ventas, recepciones, ajustes, conteos (aleatorio y múltiple) y la asociación de ventas de Mercado Libre corren en `dataSource.transaction()`, así que un error no deja registros a medias
+  - Ventas y recepciones cambian el stock con un UPDATE relativo (`stock = stock ± n`, con `stock >= n` al descontar) en `common/utils/stock.util.ts`: dos ventas simultáneas del último artículo ya no pasan las dos
+  - Ajustes y conteos bloquean la fila del producto (`SELECT ... FOR UPDATE`) mientras calculan el nuevo stock
+  - Los syncs de Mercado Libre/WooCommerce y la (in)activación de productos usan `update()` solo con las columnas que cambian, en vez de `save()` de una entidad leída antes, que podía reescribir un stock viejo
+- Producto inexistente en una venta, recepción o ajuste responde 404 sin guardar nada (antes: 500 con la cabecera ya guardada)
+- Una venta ML no puede asociarse dos veces aunque lleguen dos solicitudes simultáneas
+
+### Changed
+- Venta sin stock o con producto deprecado responde 400 (antes 404), con un mensaje que indica el producto y el stock disponible
+- Ajuste con un tipo de movimiento inexistente responde 404 en vez de guardarse sin tipo
+
+### Added
+- Tests de `SalesService`, `ReceptionsService` y `stock.util`
+
 ## [2.0.26] - 2026-12-02
 
 ### Added

@@ -1,6 +1,6 @@
 import { InjectRepository } from '@nestjs/typeorm';
 import { Products } from './entities/products.entity';
-import { Repository, Brackets, Not } from 'typeorm';
+import { Repository, Brackets, In, Not } from 'typeorm';
 import { GetProductsDto } from './dto/get.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
@@ -207,7 +207,10 @@ export class ProductsService {
     };
   }
 
-  async setInactive(clearNotifications?: boolean, skipNoPublicadoNotification?: boolean): Promise<ResponseDto> {
+  async setInactive(
+    clearNotifications?: boolean,
+    skipNoPublicadoNotification?: boolean,
+  ): Promise<ResponseDto> {
     // get all products with stock 0 and active true
     // Si clearNotifications es true, eliminar todas las notificaciones
     if (clearNotifications === true) {
@@ -283,7 +286,12 @@ export class ProductsService {
       products.forEach((product) => {
         product.activo = false;
       });
-      await this.productsRepository.save(products);
+      // update() solo escribe `activo`, y solo si el stock sigue en 0:
+      // no pisa una venta o recepción ocurrida mientras corría el job
+      await this.productsRepository.update(
+        { id: In(products.map((p) => p.id)), stock: 0 },
+        { activo: false },
+      );
       // create a notification for each product set to inactive
       await Promise.all(
         products.map(async (product) => {
@@ -297,7 +305,11 @@ export class ProductsService {
       );
       await this.googleLoggingService.log(
         'Productos procesados como inactivos',
-        { count: products.length, clearNotifications, skipNoPublicadoNotification },
+        {
+          count: products.length,
+          clearNotifications,
+          skipNoPublicadoNotification,
+        },
         'INFO',
         'setInactive',
         'products',
@@ -557,8 +569,7 @@ export class ProductsService {
         new Date(ventana[0].primera).getTime()) /
       MS_POR_DIA;
     proyeccion.avgDaysBetween = tramoDias / (total - 1);
-    proyeccion.daysRemaining =
-      proyeccion.avgDaysBetween * proyeccion.remaining;
+    proyeccion.daysRemaining = proyeccion.avgDaysBetween * proyeccion.remaining;
     proyeccion.estimatedDate = new Date(
       Date.now() + proyeccion.daysRemaining * MS_POR_DIA,
     ).toISOString();
@@ -636,7 +647,11 @@ export class ProductsService {
       product.activo = true;
     });
 
-    await this.productsRepository.save(productsToUpdate);
+    // update() solo escribe `activo`: no pisa el stock
+    await this.productsRepository.update(
+      { id: In(productsToUpdate.map((p) => p.id)) },
+      { activo: true },
+    );
 
     // create a notification for each product set to active
     await Promise.all(

@@ -28,6 +28,7 @@ describe('ProductSyncService', () => {
     find: jest.fn(),
     findOne: jest.fn(),
     save: jest.fn(),
+    update: jest.fn(),
     manager: {
       transaction: jest.fn(),
     },
@@ -162,7 +163,8 @@ describe('ProductSyncService', () => {
             enlace_ml: productDetails.data.permalink,
             publicado: true,
           });
-          expect(productsRepository.save).toHaveBeenCalledTimes(1);
+          expect(productsRepository.update).toHaveBeenCalledTimes(1);
+          expect(productsRepository.save).not.toHaveBeenCalled();
         });
 
         it('retorna null cuando la variante tiene SKU pero no hay coincidencia en la BD', async () => {
@@ -234,7 +236,8 @@ describe('ProductSyncService', () => {
             enlace_ml: productDetails.data.permalink,
             publicado: true,
           });
-          expect(productsRepository.save).toHaveBeenCalledTimes(1);
+          expect(productsRepository.update).toHaveBeenCalledTimes(1);
+          expect(productsRepository.save).not.toHaveBeenCalled();
         });
 
         it('no asigna id_variante_ml al producto no-variante encontrado por SKU', async () => {
@@ -252,9 +255,10 @@ describe('ProductSyncService', () => {
             false,
           );
 
-          const savedArg = mockProductsRepository.save.mock.calls[0][0];
+          const [id, savedArg] = mockProductsRepository.update.mock.calls[0];
+          expect(id).toBe(mockProduct.id);
           // El servicio no toca id_variante_ml en el flujo no-variante
-          expect(savedArg.id_variante_ml).toBeNull();
+          expect(savedArg).not.toHaveProperty('id_variante_ml');
           expect(savedArg.id_ml).toBe(productDetails.data.id);
           expect(savedArg.enlace_ml).toBe(productDetails.data.permalink);
           expect(savedArg.publicado).toBe(true);
@@ -360,7 +364,9 @@ describe('ProductSyncService', () => {
 
       expect(result).toEqual({ evaluados: 1, despublicados: 1 });
       expect(product.publicado).toBe(false);
-      expect(productsRepository.save).toHaveBeenCalledWith(product);
+      expect(productsRepository.update).toHaveBeenCalledWith(product.id, {
+        publicado: false,
+      });
       expect(mockNotificationRepository.save).toHaveBeenCalledWith(
         expect.objectContaining({
           title: 'Producto sin publicación activa en ML',

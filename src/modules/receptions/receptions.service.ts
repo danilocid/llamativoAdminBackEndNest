@@ -1,16 +1,18 @@
 import { InjectRepository } from '@nestjs/typeorm';
 import { PageDto } from 'src/common/dto/page.dto';
 import { Reception } from './entities/reception.entity';
-import { Between, Repository } from 'typeorm';
+import { Between, DataSource, Repository } from 'typeorm';
 import { ReceptionDetails } from './entities/reception-details.entity';
 import { CreateReceptionDto } from './dto/create-reception.dto';
 import { Entities } from '../entities/entities/entities.entity';
-import { NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { DocumentType } from '../common/entities/document_type.entity';
 import { ProductMovementType } from '../products-movements/entities/product_movement_type.entity';
 import { Products } from '../products/entities/products.entity';
 import { ProductMovementDetail } from '../products-movements/entities/product_movement_detail.entity';
+import { sumarStock } from '../../common/utils/stock.util';
 
+@Injectable()
 export class ReceptionsService {
   constructor(
     @InjectRepository(Reception)
@@ -27,6 +29,7 @@ export class ReceptionsService {
     private productsRepository: Repository<Products>,
     @InjectRepository(ProductMovementDetail)
     private productMovementDetailRepository: Repository<ProductMovementDetail>,
+    private readonly dataSource: DataSource,
   ) {}
   async getAllReceptions(t: PageDto) {
     //get all receptions
@@ -79,64 +82,76 @@ export class ReceptionsService {
     };
   }
 
+  // Todo ocurre en una transacción: si algo falla no queda una recepción
+  // a medias ni stock sumado sin su detalle.
   async createReception(t: CreateReceptionDto) {
-    //create reception
-    const reception = new Reception();
-    //validate entity
-    const entity = await this.entitiesRepository.findOne({
-      where: { rut: t.rut },
-    });
-    if (!entity) {
-      throw new NotFoundException('Proveedor no encontrado.');
-    }
-    reception.proveedor = entity;
-    //validate document type
-    const documentType = await this.documentTypeRepository.findOne({
-      where: { id: t.tipoDocumento },
-    });
-    if (!documentType) {
-      throw new NotFoundException('Tipo de documento no encontrado.');
-    }
-    reception.tipo_documento = documentType;
-    reception.documento = t.documento;
-    reception.costo_imp = t.totalCostoImp;
-    reception.costo_neto = t.totalCostoNeto;
-    reception.unidades = t.totalUnidades;
-    reception.fecha = new Date();
+    return this.dataSource.transaction(async (manager) => {
+      const reception = new Reception();
+      //validate entity
+      const entity = await manager.findOne(Entities, {
+        where: { rut: t.rut },
+      });
+      if (!entity) {
+        throw new NotFoundException('Proveedor no encontrado.');
+      }
+      reception.proveedor = entity;
+      //validate document type
+      const documentType = await manager.findOne(DocumentType, {
+        where: { id: t.tipoDocumento },
+      });
+      if (!documentType) {
+        throw new NotFoundException('Tipo de documento no encontrado.');
+      }
+      reception.tipo_documento = documentType;
 
-    //save reception
-    await this.receptionRepository.save(reception);
-    const productMovementType =
-      await this.productMovementTypeRepository.findOne({
+      //validate products before saving anything
+      const products: Products[] = [];
+      for (const product of t.products) {
+        const producto = await manager.findOne(Products, {
+          where: { id: product.id },
+        });
+        if (!producto) {
+          throw new NotFoundException(`Producto ${product.id} no encontrado.`);
+        }
+        products.push(producto);
+      }
+
+      reception.documento = t.documento;
+      reception.costo_imp = t.totalCostoImp;
+      reception.costo_neto = t.totalCostoNeto;
+      reception.unidades = t.totalUnidades;
+      reception.fecha = new Date();
+
+      //save reception
+      await manager.save(reception);
+      const productMovementType = await manager.findOne(ProductMovementType, {
         where: { tipo_movimiento: 'recepcion' },
       });
-    //save reception details
-    for (const product of t.products) {
-      const detail = new ReceptionDetails();
-      detail.recepcion = reception;
-      detail.producto = await this.productsRepository.findOne({
-        where: { id: product.id },
-      });
-      detail.unidades = product.unidades;
-
-      detail.costo_neto = product.costo_neto;
-      detail.costo_imp = product.costo_imp;
-      await this.receptionDetailsRepository.save(detail);
-      //update the stock of the product
-      detail.producto.stock = detail.producto.stock + product.unidades;
-      await this.productsRepository.save(detail.producto);
-      // save the product movement
-      const productMovementDetail = new ProductMovementDetail();
-      productMovementDetail.producto = detail.producto;
-      productMovementDetail.cantidad = product.unidades;
-      productMovementDetail.createdAt = new Date();
-      productMovementDetail.movimiento = productMovementType;
-      productMovementDetail.id_movimiento = reception.id;
-      await this.productMovementDetailRepository.save(productMovementDetail);
-    }
-    return {
-      data: 'Reception created',
-    };
+      //save reception details
+      for (const [index, product] of t.products.entries()) {
+        const producto = products[index];
+        const detail = new ReceptionDetails();
+        detail.recepcion = reception;
+        detail.producto = producto;
+        detail.unidades = product.unidades;
+        detail.costo_neto = product.costo_neto;
+        detail.costo_imp = product.costo_imp;
+        await manager.save(detail);
+        //update the stock of the product (atómico)
+        await sumarStock(manager, producto.id, product.unidades);
+        // save the product movement
+        const productMovementDetail = new ProductMovementDetail();
+        productMovementDetail.producto = producto;
+        productMovementDetail.cantidad = product.unidades;
+        productMovementDetail.createdAt = new Date();
+        productMovementDetail.movimiento = productMovementType;
+        productMovementDetail.id_movimiento = reception.id;
+        await manager.save(productMovementDetail);
+      }
+      return {
+        data: 'Reception created',
+      };
+    });
   }
 
   async getReceptionsByMonth(month: number, year: number) {

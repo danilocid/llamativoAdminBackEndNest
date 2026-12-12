@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { HttpService } from '@nestjs/axios';
 import { of, throwError } from 'rxjs';
 import {
@@ -92,6 +92,7 @@ describe('MercadoLibreService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         MercadoLibreService,
+        { provide: DataSource, useValue: { transaction: jest.fn() } },
         {
           provide: HttpService,
           useValue: mockHttpService,
@@ -600,10 +601,9 @@ describe('MercadoLibreService', () => {
 
       await service.listProducts();
 
-      expect(productSyncService.validarPublicacionesActivas).toHaveBeenCalledWith(
-        ['MLB123'],
-        { MLB123: ['VAR1', 'VAR2'] },
-      );
+      expect(
+        productSyncService.validarPublicacionesActivas,
+      ).toHaveBeenCalledWith(['MLB123'], { MLB123: ['VAR1', 'VAR2'] });
     });
 
     it('should skip the publication validation when there are no active listings', async () => {

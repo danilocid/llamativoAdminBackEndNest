@@ -1,8 +1,12 @@
 import { Sales } from './entities/sales.entity';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { GetSalesDto } from './dto/get.dto';
-import { NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { SalesDetails } from './entities/sales-details.entity';
 import { CreateSaleDto } from './dto/create-sale.dto';
 import { Entities } from '../entities/entities/entities.entity';
@@ -13,6 +17,9 @@ import { ProductMovementDetail } from '../products-movements/entities/product_mo
 import { ProductMovementType } from '../products-movements/entities/product_movement_type.entity';
 import { SalesExtraCosts } from './entities/sales-extra-costs.entity';
 import { SalesExtraCostDetails } from './entities/sales-extra-cost-details.entity';
+import { descontarStock } from '../../common/utils/stock.util';
+
+@Injectable()
 export class SalesService {
   constructor(
     @InjectRepository(Sales)
@@ -35,6 +42,7 @@ export class SalesService {
     private salesExtraCostsRepository: Repository<SalesExtraCosts>,
     @InjectRepository(SalesExtraCostDetails)
     private salesExtraCostsDetailsRepository: Repository<SalesExtraCostDetails>,
+    private readonly dataSource: DataSource,
   ) {}
   async getAllSales(t: GetSalesDto) {
     const skippedItems = (t.page - 1) * 10;
@@ -112,154 +120,147 @@ export class SalesService {
   }
 
   // create a sale
+  // Todo ocurre en una transacción: si algo falla (por ejemplo, un producto
+  // sin stock) no queda ninguna parte de la venta guardada.
   async createSale(t: CreateSaleDto) {
-    const sale = new Sales();
-    //validate the data
-    //validate the client
+    return this.dataSource.transaction(async (manager) => {
+      const sale = new Sales();
 
-    const client = await this.entitiesRepository.findOne({
-      where: { rut: t.cliente },
-    });
-
-    if (!client) {
-      throw new NotFoundException('Cliente no encontrado.');
-    }
-
-    sale.cliente = client;
-
-    //validate the document type
-    const documentType = await this.documentTypeRepository.findOne({
-      where: { id: t.tipo_documento },
-    });
-
-    if (!documentType) {
-      throw new NotFoundException('Tipo de documento no encontrado.');
-    }
-
-    sale.tipo_documento = documentType;
-
-    //validate if is there a sale with the same document number and document type
-    const saleExist = await this.salesRepository.findOne({
-      where: { documento: t.documento, tipo_documento: documentType },
-    });
-    if (saleExist) {
-      throw new NotFoundException('Venta ya existe.');
-    }
-
-    //validate the payment method
-
-    const paymentMethod = await this.paymentMethodRepository.findOne({
-      where: { id: t.medio_pago },
-    });
-
-    if (!paymentMethod) {
-      throw new NotFoundException('Medio de pago no encontrado.');
-    }
-
-    sale.medio_pago = paymentMethod;
-
-    //validate each extra cost
-    //validate the extra cost exist
-    let extraCostsError = false;
-    for (const extraCost of t.extraCosts) {
-      const extraCostExist = await this.salesExtraCostsRepository.findOne({
-        where: { id: extraCost.id },
+      //validate the client
+      const client = await manager.findOne(Entities, {
+        where: { rut: t.cliente },
       });
-
-      if (!extraCostExist) {
-        extraCostsError = true;
+      if (!client) {
+        throw new NotFoundException('Cliente no encontrado.');
       }
-    }
+      sale.cliente = client;
 
-    if (extraCostsError) {
-      throw new NotFoundException('Costo extra no encontrado.');
-    }
-
-    //validate each product in the sale
-    //validate the product exist and the stock of the product
-    let productsError = false;
-    for (const product of t.productos) {
-      //validate the product
-      //validate the product exist
-      //validate the product stock
-      //validate the product is not deprecated
-      const productExist = await this.productsRepository.findOne({
-        where: { id: product.articulo },
+      //validate the document type
+      const documentType = await manager.findOne(DocumentType, {
+        where: { id: t.tipo_documento },
       });
-
-      if (!productExist) {
-        productsError = true;
+      if (!documentType) {
+        throw new NotFoundException('Tipo de documento no encontrado.');
       }
+      sale.tipo_documento = documentType;
 
-      if (productExist.stock < product.cantidad) {
-        productsError = true;
-      }
-
-      if (productExist.deprecado) {
-        productsError = true;
-      }
-    }
-
-    if (productsError) {
-      throw new NotFoundException(
-        'Producto no encontrado, sin stock o deprecado.',
-      );
-    }
-
-    //save the sale
-    sale.documento = t.documento;
-    sale.monto_neto = t.monto_neto;
-    sale.monto_imp = t.monto_imp;
-    sale.fecha = new Date();
-    sale.usuario = 1;
-    sale.costo_neto = t.costo_neto;
-    sale.costo_imp = t.costo_imp;
-
-    const saleSaved = await this.salesRepository.save(sale);
-    //save the extra costs
-    for (const extraCost of t.extraCosts) {
-      const extraCostEntity = await this.salesExtraCostsRepository.findOne({
-        where: { id: extraCost.id },
+      //validate if is there a sale with the same document number and document type
+      const saleExist = await manager.findOne(Sales, {
+        where: {
+          documento: t.documento,
+          tipo_documento: { id: documentType.id },
+        },
       });
+      if (saleExist) {
+        throw new NotFoundException('Venta ya existe.');
+      }
 
-      const saleExtraCost = new SalesExtraCostDetails();
-      saleExtraCost.venta = sale;
-      saleExtraCost.costo_extra = extraCostEntity;
-      saleExtraCost.monto = extraCost.value;
-      await this.salesExtraCostsDetailsRepository.save(saleExtraCost);
-    }
-    const productMovementType =
-      await this.productMovementTypeRepository.findOne({
+      //validate the payment method
+      const paymentMethod = await manager.findOne(PaymentMethod, {
+        where: { id: t.medio_pago },
+      });
+      if (!paymentMethod) {
+        throw new NotFoundException('Medio de pago no encontrado.');
+      }
+      sale.medio_pago = paymentMethod;
+
+      //validate each extra cost
+      const extraCostEntities: SalesExtraCosts[] = [];
+      for (const extraCost of t.extraCosts) {
+        const extraCostEntity = await manager.findOne(SalesExtraCosts, {
+          where: { id: extraCost.id },
+        });
+        if (!extraCostEntity) {
+          throw new NotFoundException('Costo extra no encontrado.');
+        }
+        extraCostEntities.push(extraCostEntity);
+      }
+
+      //validate each product: exists and is not deprecated.
+      //El stock se valida al descontarlo, de forma atómica.
+      const productEntities: Products[] = [];
+      for (const product of t.productos) {
+        const productExist = await manager.findOne(Products, {
+          where: { id: product.articulo },
+        });
+        if (!productExist) {
+          throw new NotFoundException(
+            `Producto ${product.articulo} no encontrado.`,
+          );
+        }
+        if (productExist.deprecado) {
+          throw new BadRequestException(
+            `El producto "${productExist.descripcion}" está deprecado.`,
+          );
+        }
+        productEntities.push(productExist);
+      }
+
+      const productMovementType = await manager.findOne(ProductMovementType, {
         where: { tipo_movimiento: 'venta' },
       });
 
-    //save the details of the sale
-    for (const product of t.productos) {
-      const detail = new SalesDetails();
-      detail.venta = saleSaved;
-      detail.articulo = await this.productsRepository.findOne({
-        where: { id: product.articulo },
-      });
-      detail.cantidad = product.cantidad;
-      detail.precio_neto = product.precio_neto;
-      detail.precio_imp = product.precio_imp;
-      detail.costo_neto = product.costo_neto;
-      detail.costo_imp = product.costo_imp;
-      await this.salesDetailsRepository.save(detail);
-      //update the stock of the product
-      detail.articulo.stock = detail.articulo.stock - product.cantidad;
-      await this.productsRepository.save(detail.articulo);
-      // save the product movement
-      const productMovementDetail = new ProductMovementDetail();
-      productMovementDetail.producto = detail.articulo;
-      productMovementDetail.cantidad = product.cantidad;
-      productMovementDetail.createdAt = new Date();
-      productMovementDetail.movimiento = productMovementType;
-      productMovementDetail.id_movimiento = saleSaved.id;
-      await this.productMovementDetailRepository.save(productMovementDetail);
-    }
+      //save the sale
+      sale.documento = t.documento;
+      sale.monto_neto = t.monto_neto;
+      sale.monto_imp = t.monto_imp;
+      sale.fecha = new Date();
+      sale.usuario = 1;
+      sale.costo_neto = t.costo_neto;
+      sale.costo_imp = t.costo_imp;
+      const saleSaved = await manager.save(sale);
 
-    return saleSaved;
+      //save the extra costs
+      for (const [index, extraCost] of t.extraCosts.entries()) {
+        const saleExtraCost = new SalesExtraCostDetails();
+        saleExtraCost.venta = saleSaved;
+        saleExtraCost.costo_extra = extraCostEntities[index];
+        saleExtraCost.monto = extraCost.value;
+        await manager.save(saleExtraCost);
+      }
+
+      //save the details of the sale
+      for (const [index, product] of t.productos.entries()) {
+        const articulo = productEntities[index];
+
+        //descontar stock de forma atómica: falla si no alcanza
+        const descontado = await descontarStock(
+          manager,
+          articulo.id,
+          product.cantidad,
+        );
+        if (!descontado) {
+          const actual = await manager.findOne(Products, {
+            where: { id: articulo.id },
+          });
+          throw new BadRequestException(
+            `Stock insuficiente para "${articulo.descripcion}" ` +
+              `(disponible: ${actual?.stock ?? 0}, solicitado: ${product.cantidad}).`,
+          );
+        }
+
+        const detail = new SalesDetails();
+        detail.venta = saleSaved;
+        detail.articulo = articulo;
+        detail.cantidad = product.cantidad;
+        detail.precio_neto = product.precio_neto;
+        detail.precio_imp = product.precio_imp;
+        detail.costo_neto = product.costo_neto;
+        detail.costo_imp = product.costo_imp;
+        await manager.save(detail);
+
+        // save the product movement
+        const productMovementDetail = new ProductMovementDetail();
+        productMovementDetail.producto = articulo;
+        productMovementDetail.cantidad = product.cantidad;
+        productMovementDetail.createdAt = new Date();
+        productMovementDetail.movimiento = productMovementType;
+        productMovementDetail.id_movimiento = saleSaved.id;
+        await manager.save(productMovementDetail);
+      }
+
+      return saleSaved;
+    });
   }
 
   async getExtraCosts() {
@@ -277,11 +278,19 @@ export class SalesService {
       .createQueryBuilder('detail')
       .innerJoinAndSelect('detail.costo_extra', 'cost')
       .innerJoin('detail.venta', 'venta')
-      .innerJoin('venta.sales_details', 'saleDetail', 'saleDetail.articulo = :productId', { productId })
+      .innerJoin(
+        'venta.sales_details',
+        'saleDetail',
+        'saleDetail.articulo = :productId',
+        { productId },
+      )
       .orderBy('detail.id', 'DESC')
       .getMany();
 
-    const lastCostsMap = new Map<number, { id: number; name: string; monto: number }>();
+    const lastCostsMap = new Map<
+      number,
+      { id: number; name: string; monto: number }
+    >();
 
     for (const detail of lastDetails) {
       const costId = detail.costo_extra.id;

@@ -515,7 +515,12 @@ describe('ProductsService', () => {
         mockNotificationsService.deleteReadedNotifications,
       ).toHaveBeenCalled();
       expect(mockMercadoLibreService.listProducts).toHaveBeenCalled();
-      expect(mockProductsRepository.save).toHaveBeenCalled();
+      // update() acotado: solo `activo`, y solo si el stock sigue en 0
+      const [criterio, cambios] = mockProductsRepository.update.mock.calls[0];
+      expect(criterio.id.value).toEqual([1, 2]);
+      expect(criterio.stock).toBe(0);
+      expect(cambios).toEqual({ activo: false });
+      expect(mockProductsRepository.save).not.toHaveBeenCalled();
       expect(mockGoogleLoggingService.log).toHaveBeenCalled();
     });
 
@@ -549,6 +554,7 @@ describe('ProductsService', () => {
         'Productos inactivos procesados',
       );
       expect(mockProductsRepository.save).not.toHaveBeenCalled();
+      expect(mockProductsRepository.update).not.toHaveBeenCalled();
     });
   });
 
@@ -676,7 +682,9 @@ describe('ProductsService', () => {
 
     it('no estima fecha cuando no hay suficientes boletas para promediar', async () => {
       mockProductsRepository.find.mockResolvedValue([] as Products[]);
-      ventasVentana = [{ primera: '2026-01-01', ultima: '2026-01-01', total: 1 }];
+      ventasVentana = [
+        { primera: '2026-01-01', ultima: '2026-01-01', total: 1 },
+      ];
 
       const result = await service.getInventoryResume();
       const boleta = result.data.boleta;
@@ -777,7 +785,9 @@ describe('ProductsService', () => {
       const result = await service.setProductsAsActive(inactiveProducts);
 
       expect(result.serverResponseCode).toBe(200);
-      expect(mockProductsRepository.save).toHaveBeenCalled();
+      const [criterio, cambios] = mockProductsRepository.update.mock.calls[0];
+      expect(criterio.id.value).toEqual([1, 2]);
+      expect(cambios).toEqual({ activo: true });
       expect(mockGoogleLoggingService.log).toHaveBeenCalled();
     });
 
@@ -802,9 +812,8 @@ describe('ProductsService', () => {
 
       await service.setProductsAsActive(products);
 
-      const savedProducts = mockProductsRepository.save.mock.calls[0][0];
-      expect(savedProducts).toHaveLength(1);
-      expect(savedProducts[0].id).toBe(2);
+      const [criterio] = mockProductsRepository.update.mock.calls[0];
+      expect(criterio.id.value).toEqual([2]);
     });
 
     it('should not activate deprecated products', async () => {
@@ -819,9 +828,8 @@ describe('ProductsService', () => {
 
       await service.setProductsAsActive(products);
 
-      const savedProducts = mockProductsRepository.save.mock.calls[0][0];
-      expect(savedProducts).toHaveLength(1);
-      expect(savedProducts[0].id).toBe(2);
+      const [criterio] = mockProductsRepository.update.mock.calls[0];
+      expect(criterio.id.value).toEqual([2]);
     });
   });
 });
