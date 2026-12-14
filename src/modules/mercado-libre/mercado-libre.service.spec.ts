@@ -308,8 +308,71 @@ describe('MercadoLibreService', () => {
       );
       expect(result).toEqual({
         status: 200,
-        data: mockResponse.data,
+        data: {
+          results: ['MLB123', 'MLB456'],
+          paging: { total: 2, offset: 0, limit: 2 },
+          listadoCompleto: true,
+        },
       });
+    });
+
+    it('recorre todas las páginas de publicaciones activas', async () => {
+      const pagina = (ids: string[]) =>
+        of({ status: 200, data: { results: ids, paging: { total: 230 } } });
+      const ids = (desde: number, n: number) =>
+        Array.from({ length: n }, (_, i) => `MLC${desde + i}`);
+
+      mockAuthService.getAuthToken.mockResolvedValue('mock-token');
+      mockHttpService.get
+        .mockReturnValueOnce(pagina(ids(0, 100)))
+        .mockReturnValueOnce(pagina(ids(100, 100)))
+        .mockReturnValueOnce(pagina(ids(200, 30)));
+
+      const result = await service.getProductListFromML();
+
+      expect(httpService.get).toHaveBeenCalledTimes(3);
+      expect(mockHttpService.get.mock.calls.map((c) => c[0])).toEqual([
+        expect.stringContaining('limit=100&offset=0'),
+        expect.stringContaining('limit=100&offset=100'),
+        expect.stringContaining('limit=100&offset=200'),
+      ]);
+      expect(result.data.results).toHaveLength(230);
+      expect(result.data.listadoCompleto).toBe(true);
+    });
+
+    it('corta con error si falla una página intermedia', async () => {
+      mockAuthService.getAuthToken.mockResolvedValue('mock-token');
+      mockHttpService.get
+        .mockReturnValueOnce(
+          of({
+            status: 200,
+            data: { results: ['MLC1'], paging: { total: 150 } },
+          }),
+        )
+        .mockReturnValueOnce(
+          of({ status: 500, data: { error: 'internal_error' } }),
+        );
+
+      await expect(service.getProductListFromML()).rejects.toThrow(
+        'la página con offset 100 respondió 500',
+      );
+    });
+
+    it('marca el listado como incompleto si supera el offset máximo', async () => {
+      const llena = of({
+        status: 200,
+        data: {
+          results: Array.from({ length: 100 }, (_, i) => `MLC${i}`),
+          paging: { total: 1500 },
+        },
+      });
+      mockAuthService.getAuthToken.mockResolvedValue('mock-token');
+      mockHttpService.get.mockReturnValue(llena);
+
+      const result = await service.getProductListFromML();
+
+      expect(httpService.get).toHaveBeenCalledTimes(10);
+      expect(result.data.listadoCompleto).toBe(false);
     });
 
     it('should handle API errors gracefully', async () => {
@@ -563,7 +626,7 @@ describe('MercadoLibreService', () => {
 
       const result = await service.listProducts();
 
-      expect(result).toEqual(mockProductList);
+      expect(result.data.results).toEqual([]);
       expect(productSyncService.validateAndSyncProduct).not.toHaveBeenCalled();
     });
 
@@ -625,6 +688,90 @@ describe('MercadoLibreService', () => {
         expect.objectContaining({ total: 0 }),
         'WARNING',
         'listProducts',
+        'mercado-libre',
+      );
+    });
+  });
+
+  describe('listProducts con listado incompleto', () => {
+    it('no despublica nada si el listado de publicaciones está incompleto', async () => {
+      jest.spyOn(service, 'getProductListFromML').mockResolvedValue({
+        status: 200,
+        data: {
+          results: ['MLC1'],
+          paging: { total: 1500 },
+          listadoCompleto: false,
+        },
+      });
+      jest.spyOn(service, 'getProductDetailsFromMl').mockResolvedValue({
+        status: 200,
+        error: undefined,
+        data: { id: 'MLC1', title: 'X', variations: [] },
+      });
+      mockProductSyncService.validateAndSyncProduct.mockResolvedValue({
+        id: 1,
+      });
+      mockProductSyncService.validateStockAndPrice.mockResolvedValue(undefined);
+
+      await service.listProducts();
+
+      expect(
+        productSyncService.validarPublicacionesActivas,
+      ).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('obtenerOrdenesDesde', () => {
+    const orden = (id: number, fecha: string) => ({
+      id,
+      date_created: `${fecha}T12:00:00.000-03:00`,
+    });
+    const pagina = (results: any[], total = 500) =>
+      of({ status: 200, data: { results, paging: { total } } });
+    const llena = (fecha: string, desdeId: number) =>
+      Array.from({ length: 50 }, (_, i) => orden(desdeId + i, fecha));
+
+    it('recorre varias páginas hasta llegar a una orden anterior a la fecha', async () => {
+      mockHttpService.get
+        .mockReturnValueOnce(pagina(llena('2026-12-10', 0)))
+        .mockReturnValueOnce(
+          pagina([orden(100, '2026-12-05'), orden(101, '2026-11-01')]),
+        );
+
+      const ordenes = await service.obtenerOrdenesDesde(1, {}, '2026-12-01');
+
+      expect(httpService.get).toHaveBeenCalledTimes(2);
+      expect(mockHttpService.get.mock.calls[1][0]).toContain(
+        'limit=50&offset=50',
+      );
+      expect(ordenes).toHaveLength(51);
+      expect(ordenes.map((o) => o.id)).not.toContain(101);
+    });
+
+    it('no pide más páginas si la última vino incompleta', async () => {
+      mockHttpService.get.mockReturnValueOnce(
+        pagina([orden(1, '2026-12-10'), orden(2, '2026-12-09')], 2),
+      );
+
+      const ordenes = await service.obtenerOrdenesDesde(1, {}, '2026-12-01');
+
+      expect(httpService.get).toHaveBeenCalledTimes(1);
+      expect(ordenes).toHaveLength(2);
+    });
+
+    it('si falla una página intermedia sigue con lo ya leído', async () => {
+      mockHttpService.get
+        .mockReturnValueOnce(pagina(llena('2026-12-10', 0)))
+        .mockReturnValueOnce(of({ status: 500, data: { error: 'x' } }));
+
+      const ordenes = await service.obtenerOrdenesDesde(1, {}, '2026-12-01');
+
+      expect(ordenes).toHaveLength(50);
+      expect(googleLoggingService.log).toHaveBeenCalledWith(
+        'Error al leer una página de órdenes de Mercado Libre',
+        expect.objectContaining({ offset: 50, status: 500 }),
+        'WARNING',
+        'syncSales',
         'mercado-libre',
       );
     });

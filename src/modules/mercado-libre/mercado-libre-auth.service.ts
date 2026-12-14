@@ -3,10 +3,16 @@ import { MercadoLibreToken } from './entities/mercado-libre.entity';
 import { firstValueFrom } from 'rxjs';
 import { HttpService } from '@nestjs/axios';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { LessThan, Not, Repository } from 'typeorm';
 // Importar el servicio de logging de Google
 import { GoogleLoggingService } from '../../common/services/google-logging.service';
 import { GetCodeDto } from './dto/get-code.dto';
+
+/**
+ * Días que se conservan los tokens anteriores al vigente. Solo se usa el más
+ * reciente; los demás quedan como historial para revisar refrescos fallidos.
+ */
+export const DIAS_RETENCION_TOKENS_ML = 7;
 
 @Injectable()
 export class MercadoLibreAuthService {
@@ -102,16 +108,21 @@ export class MercadoLibreAuthService {
       );
     }
 
-    this.saveTokenToDb({
+    await this.saveTokenToDb({
       id: token.id,
       accessToken: response.data.access_token,
       refreshToken: response.data.refresh_token,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
+    // No se registran el access ni el refresh token: solo datos no sensibles
     await this.googleLoggingService.log(
-      'token de autorización:',
-      response.data,
+      'Token de MercadoLibre refrescado',
+      {
+        expires_in: response.data.expires_in,
+        scope: response.data.scope,
+        user_id: response.data.user_id,
+      },
       'INFO',
       'getAuthToken',
       'mercado-libre-auth',
@@ -144,7 +155,45 @@ export class MercadoLibreAuthService {
     // Guardar el token en la base de datos
     delete token.id;
     const newToken = this.mercadoLibreTokenRepository.create(token);
-    await this.mercadoLibreTokenRepository.save(newToken);
+    const saved = await this.mercadoLibreTokenRepository.save(newToken);
+    await this.eliminarTokensAntiguos(saved?.id);
+  }
+
+  /**
+   * Borra los tokens con más de DIAS_RETENCION_TOKENS_ML días. Nunca borra el
+   * token recién guardado (`idVigente`), así que siempre queda al menos uno.
+   * Si la limpieza falla solo se registra: no debe impedir usar el token nuevo.
+   */
+  async eliminarTokensAntiguos(idVigente?: string) {
+    if (!idVigente) {
+      return;
+    }
+    const limite = new Date(
+      Date.now() - DIAS_RETENCION_TOKENS_ML * 24 * 60 * 60 * 1000,
+    );
+    try {
+      const result = await this.mercadoLibreTokenRepository.delete({
+        createdAt: LessThan(limite),
+        id: Not(idVigente),
+      });
+      if (result.affected) {
+        await this.googleLoggingService.log(
+          `Tokens de MercadoLibre antiguos eliminados: ${result.affected}`,
+          null,
+          'INFO',
+          'eliminarTokensAntiguos',
+          'mercado-libre-auth',
+        );
+      }
+    } catch (error) {
+      await this.googleLoggingService.log(
+        'No se pudieron eliminar los tokens de MercadoLibre antiguos',
+        { message: error instanceof Error ? error.message : String(error) },
+        'WARNING',
+        'eliminarTokensAntiguos',
+        'mercado-libre-auth',
+      );
+    }
   }
 
   getAuthCode(query: GetCodeDto) {

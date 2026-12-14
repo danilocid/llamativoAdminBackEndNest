@@ -94,6 +94,18 @@ describe('ListWoocommerceProductsDto', () => {
       expect(errores).toHaveLength(0);
     });
 
+    it('rechaza per_page mayor que 100 (limite de la API de WooCommerce)', async () => {
+      const errores = await validate(transformar({ per_page: '101' }));
+
+      expect(errores.map((e) => e.property)).toContain('per_page');
+    });
+
+    it('acepta per_page 100', async () => {
+      const errores = await validate(transformar({ per_page: '100' }));
+
+      expect(errores).toHaveLength(0);
+    });
+
     it('permite omitir search', async () => {
       const errores = await validate(transformar({}));
 

@@ -36,6 +36,31 @@ import { TelegramService } from '../settings/telegram.service';
  */
 const FECHA_CORTE_VENTAS_ML = '2026-10-07';
 
+/** ID del vendedor en Mercado Libre (variable ML_SELLER_ID) */
+const SELLER_ID_ML_POR_DEFECTO = '169479376';
+
+/** Publicaciones por página: el máximo que acepta /users/{id}/items/search */
+export const PUBLICACIONES_POR_PAGINA_ML = 100;
+
+/**
+ * Mercado Libre no entrega más allá de offset 1000 en la búsqueda por offset.
+ * Por sobre eso el listado queda incompleto y no se usa para despublicar.
+ */
+export const MAX_OFFSET_PUBLICACIONES_ML = 1000;
+
+/** Órdenes por página en /orders/search (máximo permitido: 51) */
+export const ORDENES_POR_PAGINA_ML = 50;
+
+/**
+ * Días hacia atrás que revisa cada sincronización de ventas: toma las ventas
+ * nuevas y los cambios de estado de las recientes, aunque entre una corrida y
+ * otra haya habido muchas órdenes.
+ */
+export const DIAS_VENTANA_SYNC_VENTAS_ML = 14;
+
+/** Tope de páginas de órdenes por corrida, por si la API no deja de paginar */
+const MAX_PAGINAS_ORDENES_ML = 20;
+
 @Injectable()
 export class MercadoLibreService {
   constructor(
@@ -190,10 +215,25 @@ export class MercadoLibreService {
       // de datos tenga realmente una publicación activa en Mercado Libre.
       // Sin esto, un producto cuya publicación se cayó nunca se visita (el
       // listado solo trae publicaciones activas) y seguía quedando en true.
-      await this.productSyncService.validarPublicacionesActivas(
-        response.data.results as string[],
-        variacionesPorPublicacion,
-      );
+      // Solo con el listado completo: con uno parcial se despublicarían
+      // productos cuya publicación sí está activa
+      if (response.data.listadoCompleto === false) {
+        await this.googleLoggingService.log(
+          'Listado de publicaciones incompleto: se omite la validación de publicaciones',
+          {
+            total: response.data.paging?.total,
+            leidas: response.data.results.length,
+          },
+          'WARNING',
+          'listProducts',
+          'mercado-libre',
+        );
+      } else {
+        await this.productSyncService.validarPublicacionesActivas(
+          response.data.results as string[],
+          variacionesPorPublicacion,
+        );
+      }
 
       delete response.data.seller_id;
       delete response.data.paging;
@@ -263,52 +303,118 @@ export class MercadoLibreService {
     };
   }
 
+  /**
+   * Lista los IDs de todas las publicaciones activas, recorriendo las páginas
+   * de /users/{id}/items/search. `data.results` trae el listado completo y
+   * `data.listadoCompleto` indica si se pudo leer entero (false cuando hay
+   * más publicaciones que las que la API entrega por offset).
+   */
   async getProductListFromML(): Promise<{
     error?: string;
     status?: number;
     data?: any;
   }> {
-    let response = null;
-    let token = null;
-
-    const tokenResponse = await this.mercadoLibreAuthService.getAuthToken();
-    token = tokenResponse;
-    const url =
-      'https://api.mercadolibre.com/users/169479376/items/search?include_filters=true&status=active';
-
+    const token = await this.mercadoLibreAuthService.getAuthToken();
+    const sellerId = process.env.ML_SELLER_ID || SELLER_ID_ML_POR_DEFECTO;
+    const baseUrl = `https://api.mercadolibre.com/users/${sellerId}/items/search?include_filters=true&status=active`;
     const headers = {
       Authorization: 'Bearer ' + token,
       'Content-Type': 'application/json',
     };
-    try {
-      response = await firstValueFrom(
-        this.httpService.get(url, {
-          validateStatus: () => true,
-          headers: headers,
-        }),
-      );
-    } catch (error: any) {
+
+    const ids: string[] = [];
+    let primeraPagina: any = null;
+    let total = 0;
+    let offset = 0;
+
+    while (true) {
+      const url = `${baseUrl}&limit=${PUBLICACIONES_POR_PAGINA_ML}&offset=${offset}`;
+      let response: any;
+      try {
+        response = await firstValueFrom(
+          this.httpService.get(url, {
+            validateStatus: () => true,
+            headers: headers,
+          }),
+        );
+      } catch (error: any) {
+        await this.googleLoggingService.log(
+          'Error al listar productos de Mercado Libre',
+          { error: error.message, offset },
+          'ERROR',
+          'getProductListFromML',
+          'mercado-libre',
+        );
+        throw new Error(
+          'Error al listar productos de Mercado Libre: ' + error.message,
+        );
+      }
+
+      const resultados = response?.data?.results;
+      const paginaValida = !response?.data?.error && Array.isArray(resultados);
+
+      if (!primeraPagina) {
+        if (!paginaValida) {
+          // Sin listado: se devuelve la respuesta tal cual, y listProducts
+          // omite la validación de publicaciones
+          return {
+            error: response?.data?.error,
+            status: response?.status,
+            data: response?.data,
+          };
+        }
+        primeraPagina = response;
+        total = Number(response.data.paging?.total ?? resultados.length);
+      } else if (!paginaValida) {
+        // Un listado a medias haría despublicar productos que sí están
+        // activos: se corta toda la sincronización
+        await this.googleLoggingService.log(
+          'Error al leer una página de publicaciones de Mercado Libre',
+          {
+            offset,
+            status: response?.status,
+            error: response?.data?.error,
+          },
+          'ERROR',
+          'getProductListFromML',
+          'mercado-libre',
+        );
+        throw new Error(
+          `Error al listar productos de Mercado Libre: la página con offset ${offset} respondió ${response?.status}`,
+        );
+      }
+
+      ids.push(...resultados);
+      offset += PUBLICACIONES_POR_PAGINA_ML;
+      if (
+        resultados.length === 0 ||
+        offset >= total ||
+        offset >= MAX_OFFSET_PUBLICACIONES_ML
+      ) {
+        break;
+      }
+    }
+
+    const listadoCompleto = ids.length >= total;
+    if (!listadoCompleto) {
       await this.googleLoggingService.log(
-        'Error al listar productos de Mercado Libre',
-        { error: error.message },
-        'ERROR',
+        'Listado de publicaciones de Mercado Libre incompleto',
+        { total, leidas: ids.length },
+        'WARNING',
         'getProductListFromML',
         'mercado-libre',
-      );
-      response = {
-        error: error.message,
-        status: error.response?.status,
-        data: null,
-      };
-      throw new Error(
-        'Error al listar productos de Mercado Libre: ' + error.message,
       );
     }
 
     return {
-      error: response?.data?.error,
-      status: response?.status,
-      data: response?.data,
+      error: primeraPagina.data?.error,
+      status: primeraPagina.status,
+      data: {
+        ...primeraPagina.data,
+        results: ids,
+        paging: { total, offset: 0, limit: ids.length },
+        listadoCompleto,
+      },
     };
   }
 
@@ -626,19 +732,29 @@ export class MercadoLibreService {
       );
     }
 
-    const url = `https://api.mercadolibre.com/orders/search?seller=${sellerId}&sort=date_desc&limit=5`;
-
     const headers = {
       Authorization: 'Bearer ' + token,
       'Content-Type': 'application/json',
     };
 
     try {
-      const response = await firstValueFrom(
-        this.httpService.get(url, { validateStatus: () => true, headers }),
+      // Desde la fecha más reciente entre la de corte y el inicio de la ventana
+      const inicioVentana = new Date(
+        Date.now() - DIAS_VENTANA_SYNC_VENTAS_ML * 24 * 60 * 60 * 1000,
+      )
+        .toISOString()
+        .slice(0, 10);
+      const desde =
+        inicioVentana > FECHA_CORTE_VENTAS_ML
+          ? inicioVentana
+          : FECHA_CORTE_VENTAS_ML;
+      const ordenesRecientes = await this.obtenerOrdenesDesde(
+        sellerId,
+        headers,
+        desde,
       );
 
-      if (!response.data?.results?.length) {
+      if (!ordenesRecientes.length) {
         return {
           serverResponseCode: 200,
           serverResponseMessage: 'No hay órdenes para sincronizar',
@@ -654,13 +770,9 @@ export class MercadoLibreService {
       // los mismos avisos.
       const ordenesNotificar: any[] = [];
 
-      // Solo órdenes creadas a partir de la fecha de corte (inclusive),
-      // para no importar ventas históricas anteriores a la puesta en marcha
-      const ordenes: any[] = (response.data.results as any[]).filter(
-        (order) =>
-          String(order.date_created || '').slice(0, 10) >=
-          FECHA_CORTE_VENTAS_ML,
-      );
+      // obtenerOrdenesDesde ya deja solo las órdenes desde la fecha de corte
+      // (inclusive), para no importar ventas históricas
+      const ordenes: any[] = ordenesRecientes;
 
       for (const order of ordenes) {
         const shipmentId = order.shipping?.id;
@@ -863,6 +975,68 @@ export class MercadoLibreService {
         'Error al sincronizar ventas: ' + error.message,
       );
     }
+  }
+
+  /**
+   * Órdenes del vendedor creadas desde `desde` (YYYY-MM-DD, inclusive),
+   * recorriendo las páginas de /orders/search de la más nueva a la más
+   * antigua. Deja de pedir páginas al llegar a una orden anterior a `desde`.
+   * Si falla una página que no es la primera, se registra y se sigue con lo
+   * leído: la sincronización es idempotente y la próxima corrida completa.
+   */
+  async obtenerOrdenesDesde(
+    sellerId: string | number,
+    headers: Record<string, string>,
+    desde: string,
+  ): Promise<any[]> {
+    const ordenes: any[] = [];
+    let offset = 0;
+
+    for (let pagina = 0; pagina < MAX_PAGINAS_ORDENES_ML; pagina++) {
+      const url = `https://api.mercadolibre.com/orders/search?seller=${sellerId}&sort=date_desc&limit=${ORDENES_POR_PAGINA_ML}&offset=${offset}`;
+      const response = await firstValueFrom(
+        this.httpService.get(url, { validateStatus: () => true, headers }),
+      );
+      const resultados = response?.data?.results;
+
+      if (response?.data?.error || !Array.isArray(resultados)) {
+        if (pagina > 0) {
+          await this.googleLoggingService.log(
+            'Error al leer una página de órdenes de Mercado Libre',
+            {
+              offset,
+              status: response?.status,
+              error: response?.data?.error,
+            },
+            'WARNING',
+            'syncSales',
+            'mercado-libre',
+          );
+        }
+        break;
+      }
+
+      let llegoAlLimite = false;
+      for (const order of resultados) {
+        if (String(order.date_created || '').slice(0, 10) >= desde) {
+          ordenes.push(order);
+        } else {
+          llegoAlLimite = true;
+        }
+      }
+
+      offset += ORDENES_POR_PAGINA_ML;
+      const total = Number(response.data.paging?.total ?? 0);
+      if (
+        llegoAlLimite ||
+        resultados.length < ORDENES_POR_PAGINA_ML ||
+        offset >= total
+      ) {
+        break;
+      }
+    }
+
+    return ordenes;
   }
 
   async getVentasMl(

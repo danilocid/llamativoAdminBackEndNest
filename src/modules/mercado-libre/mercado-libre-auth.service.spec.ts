@@ -1,9 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { LessThan, Not, Repository } from 'typeorm';
 import { HttpService } from '@nestjs/axios';
 import { of } from 'rxjs';
-import { MercadoLibreAuthService } from './mercado-libre-auth.service';
+import {
+  DIAS_RETENCION_TOKENS_ML,
+  MercadoLibreAuthService,
+} from './mercado-libre-auth.service';
 import { MercadoLibreToken } from './entities/mercado-libre.entity';
 import { GoogleLoggingService } from '../../common/services/google-logging.service';
 import { GetCodeDto } from './dto/get-code.dto';
@@ -31,6 +34,7 @@ describe('MercadoLibreAuthService', () => {
     find: jest.fn(),
     save: jest.fn(),
     create: jest.fn(),
+    delete: jest.fn().mockResolvedValue({ affected: 0 }),
   };
 
   const mockGoogleLoggingService = {
@@ -120,6 +124,57 @@ describe('MercadoLibreAuthService', () => {
       expect(tokenRepository.create).toHaveBeenCalled();
       expect(tokenRepository.save).toHaveBeenCalledWith(createdToken);
     });
+
+    it('borra los tokens con más de 7 días, sin tocar el recién guardado', async () => {
+      mockTokenRepository.create.mockReturnValue({});
+      mockTokenRepository.save.mockResolvedValue({ id: 'nuevo' });
+      mockTokenRepository.delete.mockResolvedValue({ affected: 28 });
+
+      const antes = Date.now();
+      await service.saveTokenToDb({ ...mockToken });
+
+      expect(DIAS_RETENCION_TOKENS_ML).toBe(7);
+      const [criterio] = mockTokenRepository.delete.mock.calls[0];
+      expect(criterio.id).toEqual(Not('nuevo'));
+      expect(criterio.createdAt).toEqual(LessThan(expect.any(Date)));
+      const limite: Date = criterio.createdAt.value;
+      const sieteDias = 7 * 24 * 60 * 60 * 1000;
+      expect(antes - limite.getTime()).toBeGreaterThanOrEqual(sieteDias - 1000);
+      expect(antes - limite.getTime()).toBeLessThanOrEqual(sieteDias + 1000);
+      expect(googleLoggingService.log).toHaveBeenCalledWith(
+        'Tokens de MercadoLibre antiguos eliminados: 28',
+        null,
+        'INFO',
+        'eliminarTokensAntiguos',
+        'mercado-libre-auth',
+      );
+    });
+
+    it('no falla si la limpieza de tokens antiguos da error', async () => {
+      mockTokenRepository.create.mockReturnValue({});
+      mockTokenRepository.save.mockResolvedValue({ id: 'nuevo' });
+      mockTokenRepository.delete.mockRejectedValue(new Error('db caída'));
+
+      await expect(
+        service.saveTokenToDb({ ...mockToken }),
+      ).resolves.toBeUndefined();
+      expect(googleLoggingService.log).toHaveBeenCalledWith(
+        'No se pudieron eliminar los tokens de MercadoLibre antiguos',
+        { message: 'db caída' },
+        'WARNING',
+        'eliminarTokensAntiguos',
+        'mercado-libre-auth',
+      );
+    });
+
+    it('no borra nada si el token nuevo no quedó guardado con id', async () => {
+      mockTokenRepository.create.mockReturnValue({});
+      mockTokenRepository.save.mockResolvedValue({});
+
+      await service.saveTokenToDb({ ...mockToken });
+
+      expect(mockTokenRepository.delete).not.toHaveBeenCalled();
+    });
   });
 
   describe('getAuthToken', () => {
@@ -169,6 +224,10 @@ describe('MercadoLibreAuthService', () => {
       );
       expect(result).toBe('new-access-token');
       expect(tokenRepository.save).toHaveBeenCalled();
+      // Los tokens nunca se envían a Cloud Logging
+      const logueado = JSON.stringify(mockGoogleLoggingService.log.mock.calls);
+      expect(logueado).not.toContain('new-access-token');
+      expect(logueado).not.toContain('new-refresh-token');
     });
 
     it('should throw error when no token exists in database', async () => {

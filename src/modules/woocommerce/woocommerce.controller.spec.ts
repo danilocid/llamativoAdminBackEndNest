@@ -7,6 +7,8 @@ import {
   it,
   jest,
 } from '@jest/globals';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { WoocommerceController } from './woocommerce.controller';
 import { WoocommerceService } from './woocommerce.service';
 
@@ -88,5 +90,10 @@ describe('WoocommerceController', () => {
 
     expect(service.syncPublishedProductFromMercadoLibre).toHaveBeenCalled();
     expect(result).toBe(expected);
+  });
+
+  it('exige JWT en todos los endpoints (escriben en la tienda real)', () => {
+    const guards = Reflect.getMetadata(GUARDS_METADATA, WoocommerceController);
+    expect(guards).toContain(JwtAuthGuard);
   });
 });

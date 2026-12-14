@@ -3,6 +3,7 @@ import {
   IsString,
   IsNumber,
   IsBoolean,
+  Max,
   Min,
   IsIn,
 } from 'class-validator';
@@ -18,6 +19,8 @@ export class ListWoocommerceProductsDto {
   @IsOptional()
   @IsNumber()
   @Min(1)
+  // La API REST de WooCommerce no entrega más de 100 por página
+  @Max(100)
   @Type(() => Number)
   per_page?: number = 20;
 

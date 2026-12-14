@@ -7,6 +7,22 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.28] - 2026-12-13
+
+### Fixed
+- Mercado Libre: la sincronización de publicaciones recorre todas las páginas (de a 100) en vez de leer solo las primeras 50. Si falla una página intermedia se corta la sincronización, y si el listado queda incompleto (más de 1.000 publicaciones) no se despublica ningún producto.
+- Mercado Libre: la sincronización de ventas revisa todas las órdenes de los últimos 14 días (paginadas de a 50) en vez de solo las 5 más recientes, para no perder ventas ni cambios de estado entre corridas del job.
+- Mercado Libre: se eliminan los tokens con más de 7 días al guardar uno nuevo (nunca el vigente); antes se acumulaban sin límite.
+- Mercado Libre: el token refrescado se guarda con `await`.
+
+### Security
+- Los endpoints de WooCommerce (`GET /woocommerce/products` y `POST /woocommerce/products/sync-from-mercado-libre`) exigen JWT.
+- El access y el refresh token de Mercado Libre ya no se envían a Cloud Logging.
+
+### Changed
+- El ID del vendedor de Mercado Libre para listar publicaciones se toma de `ML_SELLER_ID` (con el valor anterior por defecto).
+- `per_page` de `GET /woocommerce/products` se limita a 100, el máximo de la API de WooCommerce.
+
 ## [2.0.27] - 2026-12-11
 
 ### Fixed
