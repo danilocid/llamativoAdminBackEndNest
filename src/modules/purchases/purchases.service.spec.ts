@@ -424,6 +424,93 @@ describe('PurchasesService', () => {
       expect(result.serverResponseCode).toBe(200);
       expect(result.data.purchasesCreated).toBe(0);
       expect(purchaseRepository.save).not.toHaveBeenCalled();
+      expect(result.data.fallidos).toEqual([
+        expect.objectContaining({
+          folio: '100',
+          motivo: 'Tipo de documento 99 no existe en el sistema',
+        }),
+      ]);
+    });
+
+    it('deduplica por folio, tipo de documento y RUT del proveedor', async () => {
+      mockDocumentTypeRepository.findOne.mockResolvedValue(mockDocumentType);
+      mockPurchaseRepository.findOne.mockResolvedValue(null);
+      mockEntitiesRepository.findOne.mockResolvedValue(mockEntity);
+      mockPurchaseTypeRepository.findOne.mockResolvedValue(mockPurchaseType);
+      mockPurchaseRepository.save.mockResolvedValue(mockPurchase);
+      mockNotificationRepository.create.mockReturnValue(mockNotif);
+
+      await service.importRcvData(buildDto('33'));
+
+      expect(purchaseRepository.findOne).toHaveBeenCalledWith({
+        where: {
+          documento: 100,
+          tipo_documento: { id: 33 },
+          proveedor: { rut: '12345678-9' },
+        },
+      });
+    });
+
+    it('guarda el mismo folio de otro proveedor y cuenta los duplicados', async () => {
+      mockDocumentTypeRepository.findOne.mockResolvedValue(mockDocumentType);
+      // Ya existe la factura 100 del proveedor 12345678-9, no la del otro
+      mockPurchaseRepository.findOne.mockImplementation(async (opts: any) =>
+        opts.where.proveedor.rut === '12345678-9' ? mockPurchase : null,
+      );
+      mockEntitiesRepository.findOne.mockResolvedValue(mockEntity);
+      mockPurchaseTypeRepository.findOne.mockResolvedValue(mockPurchaseType);
+      mockPurchaseRepository.save.mockResolvedValue(mockPurchase);
+      mockNotificationRepository.create.mockReturnValue(mockNotif);
+
+      const result = await service.importRcvData({
+        mes: 6,
+        anio: 2026,
+        registros: [
+          rcvRegistro,
+          { ...rcvRegistro, 'RUT Proveedor': '76543210-K' },
+        ],
+      });
+
+      expect(result.data.purchasesCreated).toBe(1);
+      expect(result.data.duplicados).toBe(1);
+      expect(result.data.fallidos).toEqual([]);
+    });
+
+    it('informa los registros que fallan al guardarse y notifica', async () => {
+      mockDocumentTypeRepository.findOne.mockResolvedValue(mockDocumentType);
+      mockPurchaseRepository.findOne.mockResolvedValue(null);
+      mockEntitiesRepository.findOne.mockResolvedValue(mockEntity);
+      mockPurchaseTypeRepository.findOne.mockResolvedValue(mockPurchaseType);
+      mockPurchaseRepository.save.mockRejectedValue(new Error('Data too long'));
+      mockNotificationRepository.create.mockImplementation((n: any) => n);
+
+      const result = await service.importRcvData({
+        mes: 6,
+        anio: 2026,
+        registros: [rcvRegistro, { ...rcvRegistro, 'RUT Proveedor': '' }],
+      });
+
+      expect(result.data.purchasesCreated).toBe(0);
+      // En el orden recibido: el primero falla al guardar, el segundo no trae RUT
+      expect(result.data.fallidos).toEqual([
+        expect.objectContaining({ folio: '100', motivo: 'Data too long' }),
+        expect.objectContaining({
+          folio: '100',
+          motivo: 'Sin RUT de proveedor',
+        }),
+      ]);
+      expect(result.serverResponseMessage).toContain('2 registros sin guardar');
+      expect(notificationRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: '2 compras del RCV no se registraron',
+        }),
+      );
+      // Con fallos no se avisa "no hay nuevas compras"
+      expect(notificationRepository.create).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'No hay nuevas compras para el mes en curso',
+        }),
+      );
     });
   });
 });

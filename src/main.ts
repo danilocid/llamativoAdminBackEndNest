@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -6,7 +7,11 @@ import { DataSource } from 'typeorm';
 import { version } from '../package.json';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // El límite por defecto de Express (100kb) no alcanza para un mes completo
+  // del RCV que envía el servicio de scraping (POST /purchases/import)
+  app.useBodyParser('json', { limit: '5mb' });
 
   // Ejecutar migraciones automáticamente al iniciar
   try {
@@ -14,7 +19,10 @@ async function bootstrap() {
     await ds.runMigrations();
     Logger.log('Migraciones ejecutadas correctamente', 'Bootstrap');
   } catch (error: any) {
-    Logger.error('Error al ejecutar migraciones: ' + error.message, 'Bootstrap');
+    Logger.error(
+      'Error al ejecutar migraciones: ' + error.message,
+      'Bootstrap',
+    );
   }
 
   app.useGlobalPipes(

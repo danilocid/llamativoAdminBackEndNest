@@ -20,6 +20,14 @@ import { ImportRcvDto } from './dto/import-rcv.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TelegramService } from '../settings/telegram.service';
 
+/** Registro del RCV que no se pudo guardar como compra */
+export interface CompraRcvFallida {
+  folio: string;
+  tipoDoc: string;
+  rutProveedor: string;
+  motivo: string;
+}
+
 @Injectable()
 export class PurchasesService {
   private readonly logger = new Logger(PurchasesService.name);
@@ -120,7 +128,12 @@ export class PurchasesService {
         return {
           serverResponseCode: 200,
           serverResponseMessage: 'No se encontraron compras en el RCV',
-          data: { month: mes, year: anio, purchasesCreated: 0, totalRegistros: 0 },
+          data: {
+            month: mes,
+            year: anio,
+            purchasesCreated: 0,
+            totalRegistros: 0,
+          },
         };
       }
 
@@ -132,7 +145,23 @@ export class PurchasesService {
         'importRcvData',
       );
 
-      if (result.count === 0) {
+      if (result.fallidos.length > 0) {
+        const folios = result.fallidos
+          .map((f) => `${f.folio} (${f.rutProveedor || 'sin RUT'})`)
+          .join(', ');
+        const notification = this.notificationRepository.create({
+          title: `${result.fallidos.length} compras del RCV no se registraron`,
+          description:
+            `Período ${mes}/${anio}. Folios: ${folios}. Motivo: ${result.fallidos[0].motivo}`.substring(
+              0,
+              255,
+            ),
+          url: '/compras',
+        });
+        await this.notificationRepository.save(notification);
+      }
+
+      if (result.count === 0 && result.fallidos.length === 0) {
         const notification = this.notificationRepository.create({
           title: 'No hay nuevas compras para el mes en curso',
           description: `No se encontraron nuevas compras para ${mes}/${anio}`,
@@ -160,16 +189,21 @@ export class PurchasesService {
       }
 
       this.logger.log(
-        `Importacion RCV completada: ${result.count} compras guardadas de ${totalRegistros} registros recibidos`,
+        `Importacion RCV completada: ${result.count} compras guardadas, ${result.duplicados} ya existían y ${result.fallidos.length} fallaron, de ${totalRegistros} registros recibidos`,
       );
 
       return {
         serverResponseCode: 200,
-        serverResponseMessage: 'Importacion RCV completada',
+        serverResponseMessage:
+          result.fallidos.length > 0
+            ? `Importacion RCV completada con ${result.fallidos.length} registros sin guardar`
+            : 'Importacion RCV completada',
         data: {
           month: mes,
           year: anio,
           purchasesCreated: result.count,
+          duplicados: result.duplicados,
+          fallidos: result.fallidos,
           totalScraped: totalRegistros,
         },
       };
@@ -181,7 +215,11 @@ export class PurchasesService {
 
       const notification = this.notificationRepository.create({
         title: 'Error en scraping RCV',
-        description: `Error al importar compras del RCV para ${mes}/${anio}: ${(error as Error).message}`.substring(0, 255),
+        description:
+          `Error al importar compras del RCV para ${mes}/${anio}: ${(error as Error).message}`.substring(
+            0,
+            255,
+          ),
         url: '/compras',
       });
       await this.notificationRepository.save(notification);
@@ -213,23 +251,43 @@ export class PurchasesService {
     methodName: string,
   ) {
     let purchasesCount = 0;
+    let duplicados = 0;
     const createdPurchases: Purchases[] = [];
+    // Registros que no se pudieron guardar: se informan en la respuesta y en
+    // una notificación, en vez de quedar solo en el log
+    const fallidos: CompraRcvFallida[] = [];
+    const registrarFallo = (purchase: PurchaseApiData, motivo: string) => {
+      this.logger.warn(
+        `Compra no guardada: folio ${purchase.Folio}, tipo ${purchase['Tipo Doc']}, proveedor ${purchase['RUT Proveedor']}: ${motivo}`,
+      );
+      fallidos.push({
+        folio: purchase.Folio,
+        tipoDoc: purchase['Tipo Doc'],
+        rutProveedor: purchase['RUT Proveedor'],
+        motivo,
+      });
+    };
 
     for (const purchase of purchasesFromApi) {
       const tipoDTE = parseInt(purchase['Tipo Doc']);
       if (isNaN(tipoDTE)) {
-        this.logger.warn(`Tipo doc inválido: ${purchase['Tipo Doc']}, folio: ${purchase.Folio}`);
+        registrarFallo(purchase, 'Tipo de documento inválido');
         continue;
       }
 
       const folio = parseInt(purchase.Folio);
       if (isNaN(folio)) {
-        this.logger.warn(`Folio inválido: ${purchase.Folio}, tipoDoc: ${purchase['Tipo Doc']}`);
+        registrarFallo(purchase, 'Folio inválido');
+        continue;
+      }
+
+      const rutProveedor = (purchase['RUT Proveedor'] || '').trim();
+      if (!rutProveedor) {
+        registrarFallo(purchase, 'Sin RUT de proveedor');
         continue;
       }
 
       const MAX_RETRIES = 3;
-      let saved = false;
 
       for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
         try {
@@ -238,28 +296,41 @@ export class PurchasesService {
           });
 
           if (!tipoDocumento) {
-            this.logger.warn(`Tipo de documento no encontrado: ${tipoDTE}`);
+            registrarFallo(
+              purchase,
+              `Tipo de documento ${tipoDTE} no existe en el sistema`,
+            );
             break;
           }
 
+          // Un mismo folio puede repetirse entre proveedores distintos: la
+          // compra es única por folio + tipo de documento + proveedor
           const purchaseExists = await this.purchaseRepository.findOne({
-            where: { documento: folio, tipo_documento: tipoDocumento },
+            where: {
+              documento: folio,
+              tipo_documento: { id: tipoDTE },
+              proveedor: { rut: rutProveedor },
+            },
           });
 
           if (purchaseExists) {
-            this.logger.warn(`Compra ya existe: doc ${folio}, tipo ${tipoDTE}`);
+            duplicados++;
             break;
           }
 
           let entity = await this.entitiesRepository.findOne({
-            where: { rut: purchase['RUT Proveedor'] },
+            where: { rut: rutProveedor },
           });
 
           if (!entity) {
             const newEntity = this.entitiesRepository.create({
-              rut: purchase['RUT Proveedor'],
+              rut: rutProveedor,
               nombre: purchase['Razon Social'],
-              comuna: { id: 204, comuna: 'Quillon', region: { id: 10, region: 'Ñuble' } },
+              comuna: {
+                id: 204,
+                comuna: 'Quillon',
+                region: { id: 10, region: 'Ñuble' },
+              },
               direccion: 'Sin dirección',
               telefono: 994679847,
               mail: 'cidybadilla@gmail.com',
@@ -282,14 +353,20 @@ export class PurchasesService {
 
           const montoNeto = parseChileanNumber(purchase['Monto Neto']);
           const montoExento = parseChileanNumber(purchase['Monto Exento']);
-          const montoIva = parseChileanNumber(purchase['Monto IVA Recuperable']);
+          const montoIva = parseChileanNumber(
+            purchase['Monto IVA Recuperable'],
+          );
 
           const newPurchase = this.purchaseRepository.create({
             proveedor: entity,
             tipo_documento: tipoDocumento,
             tipo_compra: tipoCompra,
             documento: folio,
-            fecha_documento: new Date(parseInt(yearStr), parseInt(monthStr) - 1, parseInt(day)),
+            fecha_documento: new Date(
+              parseInt(yearStr),
+              parseInt(monthStr) - 1,
+              parseInt(day),
+            ),
             observaciones: purchase['Tipo Compra'] || '',
             monto_neto_documento: montoNeto + montoExento,
             monto_imp_documento: montoIva,
@@ -300,23 +377,25 @@ export class PurchasesService {
           const savedPurchase = await this.purchaseRepository.save(newPurchase);
           createdPurchases.push(savedPurchase);
           purchasesCount++;
-          saved = true;
           this.logger.log(`Compra guardada: ${folio}`);
           break;
         } catch (error) {
           const err = error as any;
-          if ((err.code === 'ECONNRESET' || err.code === 'PROTOCOL_CONNECTION_LOST') && attempt < MAX_RETRIES) {
-            this.logger.warn(`Error de conexión compra ${folio}, reintento ${attempt}/${MAX_RETRIES}`);
+          if (
+            (err.code === 'ECONNRESET' ||
+              err.code === 'PROTOCOL_CONNECTION_LOST') &&
+            attempt < MAX_RETRIES
+          ) {
+            this.logger.warn(
+              `Error de conexión compra ${folio}, reintento ${attempt}/${MAX_RETRIES}`,
+            );
             await new Promise((r) => setTimeout(r, 2000 * attempt));
             continue;
           }
           this.logger.error(`Error guardando compra ${folio}: ${err.message}`);
+          registrarFallo(purchase, err.message || 'Error desconocido');
           break;
         }
-      }
-
-      if (!saved) {
-        this.logger.warn(`Compra no guardada: folio ${folio}`);
       }
     }
 
@@ -331,16 +410,35 @@ export class PurchasesService {
     } else {
       await this.googleLoggingService.log(
         'Compras creadas exitosamente',
-        { purchasesCount, totalRegistros, month, year },
+        {
+          purchasesCount,
+          duplicados,
+          fallidos: fallidos.length,
+          totalRegistros,
+          month,
+          year,
+        },
         'INFO',
         methodName,
         'purchases',
       );
     }
 
+    if (fallidos.length > 0) {
+      await this.googleLoggingService.log(
+        'Compras del RCV que no se pudieron guardar',
+        { month, year, fallidos },
+        'ERROR',
+        methodName,
+        'purchases',
+      );
+    }
+
     return {
-      success: true,
+      success: fallidos.length === 0,
       count: purchasesCount,
+      duplicados,
+      fallidos,
       totalRegistros,
       purchases: createdPurchases,
     };

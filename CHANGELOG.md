@@ -7,6 +7,13 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.29] - 2026-12-13
+
+### Fixed
+- Importación del RCV (`POST /purchases/import`): una compra se considera duplicada solo si coinciden folio, tipo de documento y RUT del proveedor. Antes, una factura de otro proveedor con el mismo folio se descartaba sin aviso.
+- Importación del RCV: los registros que no se pueden guardar (tipo de documento inexistente, sin RUT, error de base de datos) se informan en la respuesta (`duplicados`, `fallidos`) y en una notificación, en vez de quedar solo en el log con una respuesta de éxito.
+- El body JSON acepta hasta 5 MB (antes 100 KB), para que un mes con muchos documentos del RCV no reciba 413.
+
 ## [2.0.28] - 2026-12-13
 
 ### Fixed
