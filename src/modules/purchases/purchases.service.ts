@@ -332,8 +332,11 @@ export class PurchasesService {
                 region: { id: 10, region: 'Ñuble' },
               },
               direccion: 'Sin dirección',
-              telefono: 994679847,
-              mail: 'cidybadilla@gmail.com',
+              // El RCV no trae datos de contacto: quedan vacíos (antes se
+              // usaban un teléfono y un correo personales) para completarlos
+              // al editar el proveedor
+              telefono: 0,
+              mail: '',
               tipo: 'P',
               giro: 'Sin giro',
             });
@@ -464,8 +467,11 @@ export class PurchasesService {
       where: { id: dto.TipoCompra },
     });
     purchase.observaciones = dto.Observaciones;
-    purchase.costo_imp_documento = dto.CostoTotal / 1.19;
-    purchase.costo_neto_documento = dto.CostoTotal - dto.CostoTotal / 1.19;
+    // CostoTotal viene con IVA: neto = total / 1,19 (en pesos enteros) y el
+    // IVA es la diferencia, para que neto + IVA sume exactamente el total
+    const costoNeto = Math.round(dto.CostoTotal / 1.19);
+    purchase.costo_neto_documento = costoNeto;
+    purchase.costo_imp_documento = Math.round(dto.CostoTotal) - costoNeto;
 
     try {
       await this.purchaseRepository.save(purchase);

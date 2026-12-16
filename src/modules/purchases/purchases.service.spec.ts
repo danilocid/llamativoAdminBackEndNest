@@ -215,6 +215,18 @@ describe('PurchasesService', () => {
       expect(purchaseRepository.save).toHaveBeenCalled();
     });
 
+    it('separa el costo total en neto e IVA sin invertirlos', async () => {
+      mockPurchaseRepository.findOne.mockResolvedValue({ ...mockPurchase });
+      mockPurchaseTypeRepository.findOne.mockResolvedValue(mockPurchaseType);
+      mockPurchaseRepository.save.mockImplementation(async (p: any) => p);
+
+      await service.editPurchase(1, { ...updateDto, CostoTotal: 24990 });
+
+      const guardada = mockPurchaseRepository.save.mock.calls[0][0];
+      expect(guardada.costo_neto_documento).toBe(21000);
+      expect(guardada.costo_imp_documento).toBe(3990);
+    });
+
     it('lanza BadRequestException (400) cuando falla el guardado', async () => {
       mockPurchaseRepository.findOne.mockResolvedValue({ ...mockPurchase });
       mockPurchaseTypeRepository.findOne.mockResolvedValue(mockPurchaseType);

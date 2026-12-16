@@ -18,10 +18,12 @@ steps:
       - '--platform'
       - 'managed'
       - '--allow-unauthenticated'
+      # Concurrencia 1 y 4Gi venían del scraping con Chromium, que ahora corre
+      # en llamativoAdminRcvScrapp: el backend es una API liviana
       - '--concurrency'
-      - '1'
+      - '10'
       - '--memory'
-      - '4Gi'
+      - '1Gi'
       - '--timeout'
       - '300'
 

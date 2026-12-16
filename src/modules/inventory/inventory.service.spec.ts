@@ -343,6 +343,11 @@ describe('InventoryService', () => {
       const savedInventory = mockInventoryRepository.save.mock.calls[0][0];
       expect(savedInventory.entradas).toBe(0);
       expect(savedInventory.salidas).toBe(3);
+      // Costo total: unitario (1000 + 190) por las 3 unidades de diferencia
+      expect(savedInventory.costo_neto).toBe(3000);
+      expect(savedInventory.costo_imp).toBe(570);
+      const detalle = mockInventoryDetailsRepository.save.mock.calls[0][0];
+      expect(detalle.costo_neto).toBe(1000);
     });
 
     it('should create an adjustment when counted stock is greater than actual', async () => {
@@ -634,6 +639,48 @@ describe('InventoryService', () => {
       expect(product.stock).toBe(0);
     });
 
+    it('con el stock en 0 registra solo las unidades que realmente salieron', async () => {
+      const product = { ...mockProduct, stock: 2, activo: true };
+      prepararGuardado(product);
+
+      await service.saveInventory(
+        dtoCon([
+          { id: 1, costo_neto: 100, costo_imp: 19, entradas: 0, salidas: 10 },
+        ]),
+      );
+
+      const detalle = mockInventoryDetailsRepository.save.mock.calls[0][0];
+      const movimiento =
+        mockProductMovementDetailRepository.save.mock.calls[0][0];
+      const cabecera = mockInventoryRepository.save.mock.calls[0][0];
+      expect(detalle.salidas).toBe(2);
+      expect(movimiento.cantidad).toBe(-2);
+      expect(cabecera.salidas).toBe(2);
+      expect(cabecera.costo_neto).toBe(200);
+    });
+
+    it('calcula los totales desde el detalle: costo unitario por unidades', async () => {
+      const product = { ...mockProduct, stock: 10, activo: true };
+      prepararGuardado(product);
+
+      // Los totales que manda el front se ignoran (dtoCon trae 100/19/5/2)
+      await service.saveInventory(
+        dtoCon([
+          { id: 1, costo_neto: 100, costo_imp: 19, entradas: 3, salidas: 0 },
+          { id: 2, costo_neto: 50, costo_imp: 9.5, entradas: 0, salidas: 2 },
+        ]),
+      );
+
+      const cabecera = mockInventoryRepository.save.mock.calls[0][0];
+      expect(cabecera.entradas).toBe(3);
+      expect(cabecera.salidas).toBe(2);
+      expect(cabecera.costo_neto).toBe(100 * 3 + 50 * 2);
+      expect(cabecera.costo_imp).toBe(19 * 3 + 10 * 2);
+      // El detalle guarda el costo unitario
+      const detalle = mockInventoryDetailsRepository.save.mock.calls[0][0];
+      expect(detalle.costo_neto).toBe(100);
+    });
+
     it('reactiva un producto inactivo al registrar el movimiento', async () => {
       const product = { ...mockProduct, stock: 5, activo: false };
       prepararGuardado(product);
@@ -817,8 +864,8 @@ describe('InventoryService', () => {
 
     const prepararConteo = () => {
       mockUserRepository.findOne.mockResolvedValue(mockUser);
-      mockProductMovementTypeRepository.findOne.mockResolvedValue(
-        mockMovementType,
+      mockProductMovementTypeRepository.createQueryBuilder.mockReturnValue(
+        buildQueryBuilderMock(mockMovementType),
       );
       mockInventoryRepository.save.mockImplementation(async (i: any) => {
         i.id = 9;
@@ -881,6 +928,24 @@ describe('InventoryService', () => {
       expect(guardado.salidas).toBe(4);
       expect(guardado.costoNeto ?? guardado.costo_neto).toBe(4000);
       expect(result.data.adjustmentCreated).toBe(true);
+      // El detalle guarda el costo unitario, como el resto de los ajustes
+      const detalle = mockInventoryDetailsRepository.save.mock.calls[0][0];
+      expect(detalle.costo_neto).toBe(1000);
+      expect(detalle.costo_imp).toBe(190);
+    });
+
+    it('registra el conteo como "Ajuste de inventario", no con el id 1 (Recepcion)', async () => {
+      prepararConteo();
+      resolverPorId({ 1: { ...mockProduct, id: 1, stock: 10 } });
+
+      await service.submitBulkCount(
+        { items: [{ product_id: 1, stock_counted: 6 }] } as any,
+        1,
+      );
+
+      const guardado = mockInventoryRepository.save.mock.calls[0][0];
+      expect(guardado.tipo_movimiento).toEqual(mockMovementType);
+      expect(mockProductMovementTypeRepository.findOne).not.toHaveBeenCalled();
     });
 
     it('no crea ajuste cuando todos los conteos coinciden', async () => {

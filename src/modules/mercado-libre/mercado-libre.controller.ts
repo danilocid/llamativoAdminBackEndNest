@@ -7,6 +7,7 @@ import {
   Query,
   ParseIntPipe,
   UseGuards,
+  Req,
 } from '@nestjs/common';
 import { ApiTags, ApiQuery, ApiBody } from '@nestjs/swagger';
 import { GetCodeDto } from './dto/get-code.dto';
@@ -59,8 +60,8 @@ export class MercadoLibreController {
   @UseGuards(JwtAuthGuard)
   @Post('ventas-ml/asociar')
   @ApiBody({ type: AsociarVentaMlDto })
-  async asociarVentaMl(@Body() dto: AsociarVentaMlDto) {
-    return this.mercadoLibreService.asociarVentaMl(dto);
+  async asociarVentaMl(@Body() dto: AsociarVentaMlDto, @Req() req: any) {
+    return this.mercadoLibreService.asociarVentaMl(dto, req.user?.id);
   }
 
   @UseGuards(JwtAuthGuard)

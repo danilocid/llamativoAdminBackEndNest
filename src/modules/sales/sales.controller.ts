@@ -5,6 +5,7 @@ import {
   Param,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiTags } from '@nestjs/swagger';
@@ -51,7 +52,7 @@ export class SalesController {
   @ApiBearerAuth('jwt')
   @UseGuards(JwtAuthGuard)
   @ApiBody({ type: CreateSaleDto })
-  async createSale(@Body() createSale: CreateSaleDto) {
-    return await this.salesService.createSale(createSale);
+  async createSale(@Body() createSale: CreateSaleDto, @Req() req: any) {
+    return await this.salesService.createSale(createSale, req.user?.id);
   }
 }

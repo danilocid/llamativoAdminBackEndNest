@@ -19,4 +19,7 @@ RUN pnpm run build
 
 EXPOSE 8080
 
+# Sin privilegios de root (la app solo lee sus archivos)
+USER node
+
 CMD ["node", "dist/main.js"]

@@ -1,4 +1,9 @@
 import { Sales } from './entities/sales.entity';
+import { resolverOrden } from 'src/common/utils/orden.util';
+import {
+  esErrorDuplicado,
+  USUARIO_SISTEMA,
+} from 'src/common/utils/db-errors.util';
 import { DataSource, Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { GetSalesDto } from './dto/get.dto';
@@ -6,6 +11,7 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  ConflictException,
 } from '@nestjs/common';
 import { SalesDetails } from './entities/sales-details.entity';
 import { CreateSaleDto } from './dto/create-sale.dto';
@@ -18,6 +24,9 @@ import { ProductMovementType } from '../products-movements/entities/product_move
 import { SalesExtraCosts } from './entities/sales-extra-costs.entity';
 import { SalesExtraCostDetails } from './entities/sales-extra-cost-details.entity';
 import { descontarStock } from '../../common/utils/stock.util';
+
+/** Columnas por las que se puede ordenar el listado de ventas */
+export const COLUMNAS_ORDEN_VENTAS = ['id', 'documento', 'fecha'] as const;
 
 @Injectable()
 export class SalesService {
@@ -46,8 +55,6 @@ export class SalesService {
   ) {}
   async getAllSales(t: GetSalesDto) {
     const skippedItems = (t.page - 1) * 10;
-    const sort = t.sort;
-    const columnt: string = t.order;
 
     // Create a query builder
     const queryBuilder = this.salesRepository.createQueryBuilder('ventas');
@@ -62,15 +69,10 @@ export class SalesService {
       queryBuilder.andWhere('ventas.venta_ml_id IS NULL');
     }
 
-    // Add order condition if needed
-    if (columnt) {
-      const condition = columnt.includes('.');
-      if (condition) {
-        const [relation, column] = columnt.split('.');
-        queryBuilder.orderBy(`${relation}.${column}`, sort);
-      } else {
-        queryBuilder.orderBy(`ventas.${columnt}`, sort);
-      }
+    // Orden: solo columnas de la lista blanca (el valor va dentro del SQL)
+    const orden = resolverOrden(t.order, t.sort, COLUMNAS_ORDEN_VENTAS, 'DESC');
+    if (orden) {
+      queryBuilder.orderBy(`ventas.${orden.columna}`, orden.sentido);
     }
 
     // Apply pagination
@@ -122,7 +124,20 @@ export class SalesService {
   // create a sale
   // Todo ocurre en una transacción: si algo falla (por ejemplo, un producto
   // sin stock) no queda ninguna parte de la venta guardada.
-  async createSale(t: CreateSaleDto) {
+  async createSale(t: CreateSaleDto, usuarioId: number = USUARIO_SISTEMA) {
+    try {
+      return await this.guardarVenta(t, usuarioId);
+    } catch (error: unknown) {
+      // Dos peticiones simultáneas con el mismo documento: el índice único
+      // rechaza la segunda
+      if (esErrorDuplicado(error)) {
+        throw new ConflictException('Venta ya existe.');
+      }
+      throw error;
+    }
+  }
+
+  private guardarVenta(t: CreateSaleDto, usuarioId: number) {
     return this.dataSource.transaction(async (manager) => {
       const sale = new Sales();
 
@@ -152,7 +167,7 @@ export class SalesService {
         },
       });
       if (saleExist) {
-        throw new NotFoundException('Venta ya existe.');
+        throw new ConflictException('Venta ya existe.');
       }
 
       //validate the payment method
@@ -205,7 +220,7 @@ export class SalesService {
       sale.monto_neto = t.monto_neto;
       sale.monto_imp = t.monto_imp;
       sale.fecha = new Date();
-      sale.usuario = 1;
+      sale.usuario = usuarioId;
       sale.costo_neto = t.costo_neto;
       sale.costo_imp = t.costo_imp;
       const saleSaved = await manager.save(sale);

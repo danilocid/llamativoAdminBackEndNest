@@ -1,4 +1,5 @@
 import { InjectRepository } from '@nestjs/typeorm';
+import { resolverOrden } from 'src/common/utils/orden.util';
 import { Products } from './entities/products.entity';
 import { Repository, Brackets, In, Not } from 'typeorm';
 import { GetProductsDto } from './dto/get.dto';
@@ -23,6 +24,16 @@ const VENTANA_BOLETAS_DIAS = 365;
 // Milisegundos de un dia, para pasar de intervalos a dias y de dias a fecha
 const MS_POR_DIA = 1000 * 60 * 60 * 24;
 
+/** Columnas por las que se puede ordenar el listado de productos */
+export const COLUMNAS_ORDEN_PRODUCTOS = [
+  'id',
+  'cod_interno',
+  'cod_barras',
+  'descripcion',
+  'stock',
+  'publicado',
+] as const;
+
 @Injectable()
 export class ProductsService {
   constructor(
@@ -40,8 +51,6 @@ export class ProductsService {
 
   async getAllProducts(t: GetProductsDto): Promise<ResponseDto> {
     const skippedItems = (t.page - 1) * 10;
-    const sort = t.sort;
-    const columnt: string = t.order;
     const stockt = t.stock === 'true';
     const active = t.active === 'true';
     const includeDeprecated = t.includeDeprecated === 'true';
@@ -78,15 +87,10 @@ export class ProductsService {
       );
     }
 
-    // Add order condition if needed
-    if (columnt) {
-      const condition = columnt.includes('.');
-      if (condition) {
-        const [relation, column] = columnt.split('.');
-        queryBuilder.orderBy(`${relation}.${column}`, sort);
-      } else {
-        queryBuilder.orderBy(`product.${columnt}`, sort);
-      }
+    // Orden: solo columnas de la lista blanca (el valor va dentro del SQL)
+    const orden = resolverOrden(t.order, t.sort, COLUMNAS_ORDEN_PRODUCTOS);
+    if (orden) {
+      queryBuilder.orderBy(`product.${orden.columna}`, orden.sentido);
     }
 
     // Apply pagination
@@ -222,7 +226,19 @@ export class ProductsService {
     if (!skipNoPublicadoNotification) {
       await this.createNotificationNoPublicado();
     }
-    await this.mercadoLibreService.listProducts();
+    // Cada etapa del job es independiente: si la revisión de Mercado Libre
+    // falla, igual se sincronizan las ventas y los stocks de WooCommerce
+    try {
+      await this.mercadoLibreService.listProducts();
+    } catch (error: unknown) {
+      await this.googleLoggingService.log(
+        'Error revisando los productos de Mercado Libre al validar artículos inactivos',
+        { error: error instanceof Error ? error.message : String(error) },
+        'WARNING',
+        'setInactive',
+        'products',
+      );
+    }
 
     // Sincronizar ventas de Mercado Libre junto a la validación de
     // artículos inactivos (proceso disparado por el cron)

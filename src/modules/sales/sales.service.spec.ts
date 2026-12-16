@@ -1,5 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { plainToInstance } from 'class-transformer';
@@ -200,9 +204,29 @@ describe('SalesService', () => {
       ventaExistente = { id: 7 } as Sales;
 
       await expect(service.createSale(dto())).rejects.toThrow(
-        new NotFoundException('Venta ya existe.'),
+        new ConflictException('Venta ya existe.'),
       );
       expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it('si el índice único rechaza la venta (carrera), responde 409', async () => {
+      const duplicado = Object.assign(new Error('Duplicate entry'), {
+        code: 'ER_DUP_ENTRY',
+      });
+      mockDataSource.transaction.mockImplementationOnce(async () => {
+        throw duplicado;
+      });
+
+      await expect(service.createSale(dto())).rejects.toThrow(
+        new ConflictException('Venta ya existe.'),
+      );
+    });
+
+    it('registra la venta con el usuario que la crea', async () => {
+      await service.createSale(dto(), 4);
+
+      const [venta] = guardadosDe(Sales) as any[];
+      expect(venta.usuario).toBe(4);
     });
 
     it('guarda los costos extra de la venta', async () => {

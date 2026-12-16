@@ -39,6 +39,51 @@ export class WoocommerceService {
       this.configService.get<string>('ML_SELLER_ID') ?? '169479376';
   }
 
+  /**
+   * Cómo se envían las claves de la API: primero con Basic auth (no quedan en
+   * la URL ni en los logs de acceso). Algunos servidores descartan el header
+   * Authorization; si WooCommerce responde 401 se pasa a las claves en el
+   * query string, como hacía antes este servicio.
+   */
+  private modoAuthWoo: 'basic' | 'query' = 'basic';
+
+  /** Opciones de autenticación de una petición, más sus otros parámetros */
+  private autenticacionWoo(params: Record<string, unknown> = {}) {
+    if (this.modoAuthWoo === 'query') {
+      return {
+        params: {
+          consumer_key: this.consumerKey,
+          consumer_secret: this.consumerSecret,
+          ...params,
+        },
+      };
+    }
+    return {
+      auth: { username: this.consumerKey, password: this.consumerSecret },
+      params,
+    };
+  }
+
+  /**
+   * Ejecuta una petición a WooCommerce. Si la Basic auth es rechazada (401),
+   * cambia al modo query string y la reintenta una vez; `peticion` vuelve a
+   * armar las opciones con autenticacionWoo().
+   */
+  private async llamarWoo<T>(peticion: () => Promise<T>): Promise<T> {
+    try {
+      return await peticion();
+    } catch (error: any) {
+      if (this.modoAuthWoo === 'basic' && error?.response?.status === 401) {
+        this.modoAuthWoo = 'query';
+        this.logger.warn(
+          'WooCommerce rechazó la autenticación Basic (el servidor puede estar descartando el header Authorization); se usan las claves en el query string',
+        );
+        return peticion();
+      }
+      throw error;
+    }
+  }
+
   async listProducts(
     t: ListWoocommerceProductsDto,
     opciones: { soloLectura?: boolean } = {},
@@ -47,17 +92,17 @@ export class WoocommerceService {
       `Consultando productos WooCommerce | page=${t.page} per_page=${t.per_page} status=${t.status ?? 'any'} search=${t.search ?? ''}`,
     );
     try {
-      const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/wp-json/wc/v3/products`, {
-          params: {
-            consumer_key: this.consumerKey,
-            consumer_secret: this.consumerSecret,
-            page: t.page,
-            per_page: t.per_page,
-            ...(t.search && { search: t.search }),
-            ...(t.status && { status: t.status }),
-          },
-        }),
+      const response = await this.llamarWoo(() =>
+        firstValueFrom(
+          this.httpService.get(`${this.baseUrl}/wp-json/wc/v3/products`, {
+            ...this.autenticacionWoo({
+              page: t.page,
+              per_page: t.per_page,
+              ...(t.search && { search: t.search }),
+              ...(t.status && { status: t.status }),
+            }),
+          }),
+        ),
       );
 
       const wooProducts = (response.data as any[]).map((p) => ({
@@ -225,19 +270,18 @@ export class WoocommerceService {
             `Actualizando producto id=${p.id} SKU=${(p as any).sku} | cambios: ${JSON.stringify(body)}`,
           );
           try {
-            await firstValueFrom(
-              this.httpService.post(
-                `${this.baseUrl}/wp-json/wc/v3/products/${p.id}`,
-                body,
-                {
-                  params: {
-                    consumer_key: this.consumerKey,
-                    consumer_secret: this.consumerSecret,
+            await this.llamarWoo(() =>
+              firstValueFrom(
+                this.httpService.post(
+                  `${this.baseUrl}/wp-json/wc/v3/products/${p.id}`,
+                  body,
+                  {
+                    ...this.autenticacionWoo(),
+                    headers: {
+                      'X-HTTP-Method-Override': 'PUT',
+                    },
                   },
-                  headers: {
-                    'X-HTTP-Method-Override': 'PUT',
-                  },
-                },
+                ),
               ),
             );
             this.logger.log(`Producto id=${p.id} actualizado correctamente`);
@@ -303,16 +347,16 @@ export class WoocommerceService {
     let totalPages = 1;
 
     do {
-      const response = await firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/wp-json/wc/v3/products`, {
-          params: {
-            consumer_key: this.consumerKey,
-            consumer_secret: this.consumerSecret,
-            page,
-            per_page: perPage,
-            status: 'any',
-          },
-        }),
+      const response = await this.llamarWoo(() =>
+        firstValueFrom(
+          this.httpService.get(`${this.baseUrl}/wp-json/wc/v3/products`, {
+            ...this.autenticacionWoo({
+              page,
+              per_page: perPage,
+              status: 'any',
+            }),
+          }),
+        ),
       );
 
       wooProducts.push(...((response.data as any[]) ?? []));
@@ -428,19 +472,18 @@ export class WoocommerceService {
       if (wooStock === product.stock) continue;
 
       try {
-        await firstValueFrom(
-          this.httpService.post(
-            `${this.baseUrl}/wp-json/wc/v3/products/${woo.id}`,
-            { stock_quantity: product.stock },
-            {
-              params: {
-                consumer_key: this.consumerKey,
-                consumer_secret: this.consumerSecret,
+        await this.llamarWoo(() =>
+          firstValueFrom(
+            this.httpService.post(
+              `${this.baseUrl}/wp-json/wc/v3/products/${woo.id}`,
+              { stock_quantity: product.stock },
+              {
+                ...this.autenticacionWoo(),
+                headers: {
+                  'X-HTTP-Method-Override': 'PUT',
+                },
               },
-              headers: {
-                'X-HTTP-Method-Override': 'PUT',
-              },
-            },
+            ),
           ),
         );
       } catch (error: unknown) {
@@ -718,15 +761,15 @@ export class WoocommerceService {
   }
 
   private async findWooProductBySku(sku: string) {
-    const response = await firstValueFrom(
-      this.httpService.get(`${this.baseUrl}/wp-json/wc/v3/products`, {
-        params: {
-          consumer_key: this.consumerKey,
-          consumer_secret: this.consumerSecret,
-          sku,
-          per_page: 1,
-        },
-      }),
+    const response = await this.llamarWoo(() =>
+      firstValueFrom(
+        this.httpService.get(`${this.baseUrl}/wp-json/wc/v3/products`, {
+          ...this.autenticacionWoo({
+            sku,
+            per_page: 1,
+          }),
+        }),
+      ),
     );
 
     return (response.data as any[])?.[0] ?? null;
@@ -756,13 +799,16 @@ export class WoocommerceService {
     };
 
     try {
-      const response = await firstValueFrom(
-        this.httpService.post(`${this.baseUrl}/wp-json/wc/v3/products`, body, {
-          params: {
-            consumer_key: this.consumerKey,
-            consumer_secret: this.consumerSecret,
-          },
-        }),
+      const response = await this.llamarWoo(() =>
+        firstValueFrom(
+          this.httpService.post(
+            `${this.baseUrl}/wp-json/wc/v3/products`,
+            body,
+            {
+              ...this.autenticacionWoo(),
+            },
+          ),
+        ),
       );
 
       this.logger.log(
@@ -823,17 +869,17 @@ export class WoocommerceService {
 
   private async findWooCategoryByName(name: string) {
     try {
-      const response = await firstValueFrom(
-        this.httpService.get(
-          `${this.baseUrl}/wp-json/wc/v3/products/categories`,
-          {
-            params: {
-              consumer_key: this.consumerKey,
-              consumer_secret: this.consumerSecret,
-              search: name,
-              per_page: 100,
+      const response = await this.llamarWoo(() =>
+        firstValueFrom(
+          this.httpService.get(
+            `${this.baseUrl}/wp-json/wc/v3/products/categories`,
+            {
+              ...this.autenticacionWoo({
+                search: name,
+                per_page: 100,
+              }),
             },
-          },
+          ),
         ),
       );
 
@@ -848,16 +894,15 @@ export class WoocommerceService {
         return existingCategory;
       }
 
-      const createResponse = await firstValueFrom(
-        this.httpService.post(
-          `${this.baseUrl}/wp-json/wc/v3/products/categories`,
-          { name },
-          {
-            params: {
-              consumer_key: this.consumerKey,
-              consumer_secret: this.consumerSecret,
+      const createResponse = await this.llamarWoo(() =>
+        firstValueFrom(
+          this.httpService.post(
+            `${this.baseUrl}/wp-json/wc/v3/products/categories`,
+            { name },
+            {
+              ...this.autenticacionWoo(),
             },
-          },
+          ),
         ),
       );
 

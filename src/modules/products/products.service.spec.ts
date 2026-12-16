@@ -222,6 +222,33 @@ describe('ProductsService', () => {
       expect(mockGoogleLoggingService.log).toHaveBeenCalled();
     });
 
+    it('ignora un order fuera de la lista blanca (no llega al SQL)', async () => {
+      const qb = {
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        getManyAndCount: jest
+          .fn()
+          .mockImplementation(async () => [[mockProduct], 1]),
+      };
+      mockProductsRepository.createQueryBuilder.mockReturnValue(qb);
+
+      await service.getAllProducts({
+        page: 1,
+        sort: 'ASC',
+        order: 'id, (SELECT SLEEP(5))',
+      } as any);
+      expect(qb.orderBy).not.toHaveBeenCalled();
+
+      await service.getAllProducts({
+        page: 1,
+        sort: 'desc' as any,
+        order: 'descripcion',
+      } as any);
+      expect(qb.orderBy).toHaveBeenCalledWith('product.descripcion', 'DESC');
+    });
+
     it('should filter by stock when stock is true', async () => {
       const mockQueryBuilder = {
         andWhere: jest.fn().mockReturnThis(),
@@ -494,6 +521,27 @@ describe('ProductsService', () => {
   });
 
   describe('setInactive', () => {
+    it('si la revisión de Mercado Libre falla, igual revisa los stocks de WooCommerce', async () => {
+      mockProductsRepository.find.mockResolvedValue([]);
+      mockMercadoLibreService.listProducts.mockRejectedValueOnce(
+        new Error('ML caído'),
+      );
+
+      const result = await service.setInactive(false, true);
+
+      expect(result.serverResponseCode).toBe(200);
+      expect(
+        mockWoocommerceService.revisarStocksDesdeBaseDeDatos,
+      ).toHaveBeenCalled();
+      expect(mockGoogleLoggingService.log).toHaveBeenCalledWith(
+        'Error revisando los productos de Mercado Libre al validar artículos inactivos',
+        { error: 'ML caído' },
+        'WARNING',
+        'setInactive',
+        'products',
+      );
+    });
+
     it('should set products with stock 0 to inactive', async () => {
       const productsWithoutStock = [
         { ...mockProduct, stock: 0, activo: true },

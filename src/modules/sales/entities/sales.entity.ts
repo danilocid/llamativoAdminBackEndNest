@@ -6,6 +6,7 @@ import {
   OneToMany,
   OneToOne,
   JoinColumn,
+  Index,
 } from 'typeorm';
 
 import { DocumentType } from '../../common/entities/document_type.entity';
@@ -16,6 +17,9 @@ import { SalesDetails } from './sales-details.entity';
 import { VentaMl } from '../../mercado-libre/entities/venta-ml.entity';
 
 @Entity('ventas')
+@Index('UQ_ventas_documento_tipo', ['documento', 'tipo_documento'], {
+  unique: true,
+})
 export class Sales {
   @PrimaryGeneratedColumn()
   id: number;

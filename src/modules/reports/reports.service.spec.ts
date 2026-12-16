@@ -55,4 +55,52 @@ describe('ReportsService', () => {
       expect(mockReportDataTypeRepository.save).not.toHaveBeenCalled();
     });
   });
+
+  describe('getMonthlySales: período de comparación', () => {
+    const vacio = { data: [] };
+
+    const espiar = () => {
+      const ventas = jest
+        .spyOn(service, 'getMonthlySalesData')
+        .mockResolvedValue(vacio as any);
+      const compras = jest
+        .spyOn(service, 'getPurchasesTotal')
+        .mockResolvedValue(0);
+      const acumulado = {
+        total: 0,
+        count: 0,
+        cost: 0,
+        gross: 0,
+        extraCosts: 0,
+      };
+      jest
+        .spyOn(service as any, 'getYearlyAccumulated')
+        .mockResolvedValue(acumulado);
+      jest
+        .spyOn(service as any, 'getPurchasesYearlyAccumulated')
+        .mockResolvedValue(0);
+      return { ventas, compras };
+    };
+
+    it('compara enero con diciembre del año anterior', async () => {
+      const { ventas, compras } = espiar();
+
+      await service.getMonthlySales(1, 2027);
+
+      expect(ventas).toHaveBeenCalledWith(12, 2026);
+      expect(ventas).toHaveBeenCalledWith(1, 2026);
+      expect(compras).toHaveBeenCalledWith(12, 2026);
+    });
+
+    it('toma las compras del mes anterior del mismo año', async () => {
+      const { ventas, compras } = espiar();
+
+      await service.getMonthlySales(5, 2026);
+
+      expect(ventas).toHaveBeenCalledWith(4, 2026);
+      expect(compras).toHaveBeenCalledWith(4, 2026);
+      expect(compras).toHaveBeenCalledWith(5, 2025);
+      expect(compras).not.toHaveBeenCalledWith(4, 2025);
+    });
+  });
 });

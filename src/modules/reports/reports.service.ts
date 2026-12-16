@@ -28,23 +28,17 @@ export class ReportsService {
     const currentMonthSales = await this.getMonthlySalesData(month, year);
 
     //get the sales of the previous month
-    let previousMonth = month - 1;
-    let previousYear = year;
-    if (previousMonth == 0) {
-      previousMonth = 11;
-      previousYear = year - 1;
-    }
+    // Enero se compara con diciembre del año anterior
+    const previousMonth = month === 1 ? 12 : month - 1;
+    const previousMonthYear = month === 1 ? year - 1 : year;
 
     const previousMonthSales = await this.getMonthlySalesData(
       previousMonth,
-      previousYear,
+      previousMonthYear,
     );
 
-    previousYear = year - 1;
-    const previousYearSales = await this.getMonthlySalesData(
-      month,
-      previousYear,
-    );
+    // Mismo mes del año anterior
+    const previousYearSales = await this.getMonthlySalesData(month, year - 1);
 
     // get the unique document types from the current month, previous month, and previous year
     const docTypes = [];
@@ -174,14 +168,23 @@ export class ReportsService {
     const yearlyData = await this.getYearlyAccumulated(year, month);
 
     // Acumulado del año anterior (enero al mismo mes)
-    const previousYearAccumulated = await this.getYearlyAccumulated(year - 1, month);
+    const previousYearAccumulated = await this.getYearlyAccumulated(
+      year - 1,
+      month,
+    );
 
     // Total de compras del mes (costo neto + impuesto)
     const purchasesCurrentMonth = await this.getPurchasesTotal(month, year);
-    const purchasesPreviousMonth = await this.getPurchasesTotal(previousMonth, previousYear);
+    const purchasesPreviousMonth = await this.getPurchasesTotal(
+      previousMonth,
+      previousMonthYear,
+    );
     const purchasesPreviousYear = await this.getPurchasesTotal(month, year - 1);
     const purchasesYear = await this.getPurchasesYearlyAccumulated(year, month);
-    const purchasesYearPrev = await this.getPurchasesYearlyAccumulated(year - 1, month);
+    const purchasesYearPrev = await this.getPurchasesYearlyAccumulated(
+      year - 1,
+      month,
+    );
 
     // Ganancia neta: ventas totales - costo total facturas de compras
     const netProfitCurrentMonth = totalCurrentMonth - purchasesCurrentMonth;

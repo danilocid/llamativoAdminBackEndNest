@@ -3,10 +3,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { HttpService } from '@nestjs/axios';
 import { of, throwError } from 'rxjs';
-import {
-  InternalServerErrorException,
-  NotFoundException,
-} from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { MercadoLibreService } from './mercado-libre.service';
 import { MercadoLibreAuthService } from './mercado-libre-auth.service';
 import { ProductSyncService } from './product-sync.service';
@@ -582,25 +579,36 @@ describe('MercadoLibreService', () => {
       );
     });
 
-    it('should handle errors during product processing', async () => {
+    it('un ítem con error no corta la revisión de los demás', async () => {
       const mockProductList = {
         status: 200,
-        data: {
-          results: ['MLB123'],
-        },
+        data: { results: ['MLB123', 'MLB456'] },
       };
-
-      const error = new Error('Processing error');
+      const detalleOk = {
+        status: 200,
+        data: { id: 'MLB456', title: 'Otro', variations: [] },
+      };
 
       mockAuthService.getAuthToken.mockResolvedValue('mock-token');
       mockHttpService.get
         .mockReturnValueOnce(of(mockProductList))
-        .mockReturnValueOnce(throwError(() => error));
+        .mockReturnValueOnce(throwError(() => new Error('Processing error')))
+        .mockReturnValueOnce(of(detalleOk));
+      mockProductSyncService.validateAndSyncProduct.mockResolvedValue({
+        id: 1,
+      });
+      mockProductSyncService.validateStockAndPrice.mockResolvedValue(undefined);
 
-      await expect(service.listProducts()).rejects.toThrow(
-        InternalServerErrorException,
+      const result = await service.listProducts();
+
+      // El segundo ítem se revisó igual
+      expect(productSyncService.validateAndSyncProduct).toHaveBeenCalledTimes(
+        1,
       );
-
+      expect(result.data.details).toHaveLength(1);
+      expect(result.data.publicacionesConError).toEqual([
+        { id: 'MLB123', error: expect.stringContaining('Processing error') },
+      ]);
       expect(googleLoggingService.log).toHaveBeenCalledWith(
         'Error al obtener detalles del producto de Mercado Libre',
         expect.objectContaining({
@@ -611,6 +619,14 @@ describe('MercadoLibreService', () => {
         'listProducts',
         'mercado-libre',
       );
+      expect(productSyncService.createProductNotification).toHaveBeenCalledWith(
+        'Publicaciones de ML sin revisar',
+        expect.stringContaining('MLB123'),
+      );
+      // La validación inversa corre igual (sin variaciones del ítem fallido)
+      expect(
+        productSyncService.validarPublicacionesActivas,
+      ).toHaveBeenCalledWith(['MLB123', 'MLB456'], { MLB456: [] });
     });
 
     it('should return response when no products found', async () => {

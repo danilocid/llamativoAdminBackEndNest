@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { of, throwError } from 'rxjs';
+import { firstValueFrom, of, throwError } from 'rxjs';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -207,13 +207,52 @@ describe('WoocommerceService', () => {
       'https://woo.test/wp-json/wc/v3/products/categories',
       { name: 'Delantales' },
       expect.objectContaining({
-        params: expect.objectContaining({
-          consumer_key: 'ck_test',
-          consumer_secret: 'cs_test',
-        }),
+        // Claves por Basic auth, no en el query string
+        auth: { username: 'ck_test', password: 'cs_test' },
+        params: {},
       }),
     );
     expect(result).toEqual({ id: 99, name: 'Delantales' });
+  });
+
+  it('si WooCommerce rechaza la Basic auth (401), reintenta con las claves en el query string', async () => {
+    mockHttpService.get
+      .mockReturnValueOnce(throwError(() => ({ response: { status: 401 } })))
+      .mockReturnValue(of({ data: [{ id: 99, name: 'Delantales' }] }));
+
+    const result = await (service as any).findWooCategoryByName('Delantales');
+
+    expect(mockHttpService.get).toHaveBeenCalledTimes(2);
+    const segunda: any = mockHttpService.get.mock.calls[1][1];
+    expect(segunda.auth).toBeUndefined();
+    expect(segunda.params).toEqual(
+      expect.objectContaining({
+        consumer_key: 'ck_test',
+        consumer_secret: 'cs_test',
+        search: 'Delantales',
+      }),
+    );
+    expect(result).toEqual({ id: 99, name: 'Delantales' });
+
+    // Las siguientes peticiones ya usan el query string directamente
+    await (service as any).findWooCategoryByName('Otra');
+    expect(mockHttpService.get).toHaveBeenCalledTimes(3);
+    expect(
+      (mockHttpService.get.mock.calls[2][1] as any).params.consumer_key,
+    ).toBe('ck_test');
+  });
+
+  it('no reintenta otros errores de WooCommerce', async () => {
+    mockHttpService.get.mockReturnValueOnce(
+      throwError(() => ({ response: { status: 500 } })),
+    );
+
+    await expect(
+      (service as any).llamarWoo(() =>
+        firstValueFrom(mockHttpService.get('x', {}) as any),
+      ),
+    ).rejects.toEqual({ response: { status: 500 } });
+    expect(mockHttpService.get).toHaveBeenCalledTimes(1);
   });
 
   it('listProducts no debe disparar la sincronizacion desde MercadoLibre', async () => {

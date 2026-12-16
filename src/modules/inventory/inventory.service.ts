@@ -47,6 +47,26 @@ export class InventoryService {
     });
   }
 
+  /**
+   * Tipo de movimiento con que se registran los conteos ("Ajuste de
+   * inventario"). Si no existe es un problema de configuración de la base.
+   */
+  private async obtenerTipoAjuste(
+    manager: EntityManager,
+  ): Promise<ProductMovementType> {
+    const tipo = await manager
+      .getRepository(ProductMovementType)
+      .createQueryBuilder('t')
+      .where('LOWER(t.tipo_movimiento) LIKE :pattern', { pattern: '%ajuste%' })
+      .getOne();
+    if (!tipo) {
+      throw new InternalServerErrorException(
+        'No se encontró el tipo de movimiento de ajuste en la base de datos.',
+      );
+    }
+    return tipo;
+  }
+
   async getAllInventory(t: GetInventoryDto) {
     const skippedItems = (t.page - 1) * 10;
 
@@ -137,31 +157,48 @@ export class InventoryService {
         productos.set(id, product);
       }
 
+      // Unidades realmente movidas por línea: una salida no puede dejar el
+      // stock bajo 0, así que se limita a lo disponible. El detalle, el
+      // movimiento y los totales registran lo que de verdad cambió.
+      const lineas = t.articulos.map((detail) => {
+        const product = productos.get(detail.id);
+        const disponible = product.stock + detail.entradas;
+        const salidas = Math.min(detail.salidas, disponible);
+        // Un mismo producto puede venir en más de una línea
+        product.stock = disponible - salidas;
+        return { detail, product, entradas: detail.entradas, salidas };
+      });
+
+      // Totales calculados desde el detalle: costo unitario por unidades movidas
       const inventory = new Inventory();
-      inventory.costo_neto = t.costo_neto;
-      inventory.costo_imp = t.costo_imp;
-      inventory.entradas = t.entradas;
-      inventory.salidas = t.salidas;
+      inventory.costo_neto = lineas.reduce(
+        (sum, l) =>
+          sum + Math.round(l.detail.costo_neto) * (l.entradas + l.salidas),
+        0,
+      );
+      inventory.costo_imp = lineas.reduce(
+        (sum, l) =>
+          sum + Math.round(l.detail.costo_imp) * (l.entradas + l.salidas),
+        0,
+      );
+      inventory.entradas = lineas.reduce((sum, l) => sum + l.entradas, 0);
+      inventory.salidas = lineas.reduce((sum, l) => sum + l.salidas, 0);
       inventory.observaciones = t.obs;
       inventory.tipo_movimiento = productMovementType;
       await inventoryRepo.save(inventory);
 
-      for (const detail of t.articulos) {
-        const product = productos.get(detail.id);
+      for (const { detail, product, entradas, salidas } of lineas) {
+        // El detalle guarda el costo unitario (la vista lo multiplica por
+        // las unidades)
         const inventoryDetail = new InventoryDetails();
         inventoryDetail.inventory = inventory;
         inventoryDetail.producto = product;
-        inventoryDetail.costo_neto = detail.costo_neto;
-        inventoryDetail.costo_imp = detail.costo_imp;
-        inventoryDetail.entradas = detail.entradas;
-        inventoryDetail.salidas = detail.salidas;
+        inventoryDetail.costo_neto = Math.round(detail.costo_neto);
+        inventoryDetail.costo_imp = Math.round(detail.costo_imp);
+        inventoryDetail.entradas = entradas;
+        inventoryDetail.salidas = salidas;
         await detailsRepo.save(inventoryDetail);
 
-        //update product stock (if it would be negative, set it to 0)
-        product.stock = Math.max(
-          0,
-          product.stock + detail.entradas - detail.salidas,
-        );
         //if product is inactive, set it to active
         product.activo = true;
         // update() solo escribe estas columnas: no pisa otros cambios
@@ -173,7 +210,7 @@ export class InventoryService {
         //create product movement detail
         const productMovementDetail = new ProductMovementDetail();
         productMovementDetail.producto = product;
-        productMovementDetail.cantidad = detail.entradas - detail.salidas;
+        productMovementDetail.cantidad = entradas - salidas;
         productMovementDetail.id_movimiento = inventory.id;
         productMovementDetail.movimiento = productMovementType;
         await movementDetailRepo.save(productMovementDetail);
@@ -235,20 +272,7 @@ export class InventoryService {
         const entradas = diff > 0 ? diff : 0;
         const salidas = diff < 0 ? Math.abs(diff) : 0;
 
-        const movementType = await manager
-          .getRepository(ProductMovementType)
-          .createQueryBuilder('t')
-          .where('LOWER(t.tipo_movimiento) LIKE :pattern', {
-            pattern: '%ajuste%',
-          })
-          .getOne();
-
-        if (!movementType) {
-          // Falta configuración en la base de datos: no es un error del usuario
-          throw new InternalServerErrorException(
-            'No se encontró el tipo de movimiento de ajuste en la base de datos.',
-          );
-        }
+        const movementType = await this.obtenerTipoAjuste(manager);
 
         const user = await manager.getRepository(User).findOne({
           where: { id: userId },
@@ -256,8 +280,9 @@ export class InventoryService {
 
         // Crear ajuste de inventario
         const inventory = new Inventory();
-        inventory.costo_neto = product.costo_neto;
-        inventory.costo_imp = product.costo_imp;
+        // Costo total del ajuste: unitario por las unidades de diferencia
+        inventory.costo_neto = product.costo_neto * Math.abs(diff);
+        inventory.costo_imp = product.costo_imp * Math.abs(diff);
         inventory.entradas = entradas;
         inventory.salidas = salidas;
         inventory.observaciones = `Conteo aleatorio - ${product.descripcion}`;
@@ -378,10 +403,9 @@ export class InventoryService {
         .getRepository(User)
         .findOne({ where: { id: userId } });
 
-      // Tipo de movimiento para ajuste de conteo (id=1 ajuste entrada, id=2 salida — reutilizamos el tipo existente)
-      const adjustmentType = await manager
-        .getRepository(ProductMovementType)
-        .findOne({ where: { id: 1 } });
+      // Mismo tipo que el conteo aleatorio ("Ajuste de inventario"). Antes
+      // se usaba el id 1, que es "Recepcion"
+      const adjustmentType = await this.obtenerTipoAjuste(manager);
 
       const now = new Date();
       let adjustmentCreated = false;
@@ -440,8 +464,9 @@ export class InventoryService {
           const detail = new InventoryDetails();
           detail.inventory = inventory;
           detail.producto = product;
-          detail.costo_neto = Math.abs(diff) * product.costo_neto;
-          detail.costo_imp = Math.abs(diff) * product.costo_imp;
+          // Costo unitario, como en el resto de los ajustes
+          detail.costo_neto = product.costo_neto;
+          detail.costo_imp = product.costo_imp;
           detail.entradas = entradas;
           detail.salidas = salidas;
           await manager.getRepository(InventoryDetails).save(detail);

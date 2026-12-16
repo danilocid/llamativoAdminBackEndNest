@@ -7,6 +7,32 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.30] - 2026-12-16
+
+### Fixed
+- Reportes: enero se compara con diciembre del año anterior (antes con noviembre) y las compras del mes anterior se buscan en el año correcto (antes siempre en el año pasado).
+- Editar una compra calcula neto = round(total / 1,19) e IVA = total − neto (estaban invertidos).
+- Ajustes de inventario: los totales de la cabecera se recalculan desde el detalle (costo unitario × unidades); si la salida supera el stock se registra solo la salida real, igual en detalle, movimiento y cabecera.
+- Conteo aleatorio: costo de la cabecera = costo unitario × diferencia. Conteo masivo: detalle con costo unitario y tipo de movimiento "Ajuste" (usaba el id 1, que es "Recepción").
+- Un ítem de Mercado Libre con error ya no corta la revisión de las demás publicaciones; las fallidas se informan en el log y en una notificación. El job de `/products/inactive` sigue con ventas ML y stocks de WooCommerce aunque falle la revisión de ML.
+- Filtro de excepciones: captura cualquier error, usa el status real (`getStatus()`) y responde siempre `{ serverResponseCode, serverResponseMessage, data }`; los errores no HTTP responden 500 genérico sin exponer el detalle. Recepción inexistente → 404.
+- Venta duplicada (mismo documento y tipo) → 409 en vez de 404, también con dos peticiones simultáneas.
+- Las ventas (manuales y asociadas a ML) guardan el usuario del JWT en vez del usuario 1.
+- Proveedores creados desde el RCV quedan sin teléfono ni correo (antes datos personales fijos).
+
+### Added
+- Migración `AddUniqueDocumentoToVentas`: índice único `ventas(documento, tipo_documento)`. Si hay duplicados no se crea y se avisa en el log.
+- `ML_REDIRECT_URI` (opcional) para la redirect URI del refresh de Mercado Libre.
+
+### Security
+- Parámetro `order` de los listados (productos, ventas, entidades): solo columnas de una lista blanca y `sort` ASC/DESC (antes se interpolaba en el SQL).
+- WooCommerce: las claves se envían por Basic auth en vez de en el query string (si el servidor responde 401, se vuelve al query string automáticamente).
+- La imagen Docker corre como usuario `node` y `.dockerignore` excluye `.env*`, `credentials.json`, `*.pem` y `*.b64`.
+
+### Changed
+- Cloud Run: concurrencia 10 y 1Gi (antes 1 y 4Gi, heredado del scraping con Chromium).
+- E2E del backend: prueba la capa HTTP sin base de datos (guard JWT, ValidationPipe y filtro global).
+
 ## [2.0.29] - 2026-12-13
 
 ### Fixed

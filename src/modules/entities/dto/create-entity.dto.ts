@@ -97,7 +97,7 @@ export class CreateEntityDto {
   // email de la entidad
   @ApiProperty({
     description: 'Email de la entidad.',
-    example: 'cidybadilla@gmail.com',
+    example: 'contacto@proveedor.cl',
   })
   @IsString()
   @IsNotEmpty({

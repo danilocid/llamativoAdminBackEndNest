@@ -1,4 +1,5 @@
 import { InjectRepository } from '@nestjs/typeorm';
+import { resolverOrden } from 'src/common/utils/orden.util';
 import { Region } from './entities/regions.entity';
 import { Repository, Like } from 'typeorm';
 import { Comune } from './entities/comunas.entity';
@@ -11,6 +12,15 @@ import {
   BadRequestException,
   Injectable,
 } from '@nestjs/common';
+
+/** Columnas por las que se puede ordenar el listado de entidades */
+export const COLUMNAS_ORDEN_ENTIDADES = [
+  'rut',
+  'nombre',
+  'giro',
+  'direccion',
+  'comuna.comuna',
+] as const;
 
 @Injectable()
 export class EntitiesService {
@@ -28,8 +38,6 @@ export class EntitiesService {
     const skippedItems = (t.page - 1) * 10;
     const where = [];
     let order = {};
-    const sort = t.sort;
-    const columnt: string = t.order;
 
     if (t.t !== undefined && t.t !== 'b') {
       where.push({ tipo: t.t });
@@ -41,20 +49,13 @@ export class EntitiesService {
         { rut: Like(`%${t.param}%`) },
       );
     }
-    if (t.order != '' && t.order != undefined) {
-      const condition = columnt.includes('.');
-      if (condition) {
-        const [relation, column] = columnt.split('.');
-        order = {
-          [relation]: {
-            [column]: sort,
-          },
-        };
-      } else {
-        order = {
-          [columnt]: sort,
-        };
-      }
+    // Orden: solo columnas de la lista blanca
+    const orden = resolverOrden(t.order, t.sort, COLUMNAS_ORDEN_ENTIDADES);
+    if (orden) {
+      const [relation, column] = orden.columna.split('.');
+      order = column
+        ? { [relation]: { [column]: orden.sentido } }
+        : { [relation]: orden.sentido };
     }
     const [entities, count] = await this.entitiesRepository.findAndCount({
       relations: ['comuna', 'comuna.region'],

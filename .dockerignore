@@ -1,3 +1,16 @@
 node_modules
 dist
 .git
+
+# Secretos y archivos locales: nunca dentro de la imagen
+# (en Cloud Run las variables se configuran en el servicio)
+.env
+.env.*
+!.env.example
+credentials.json
+*.pem
+*.b64
+coverage
+*.log
+.vscode
+.idea

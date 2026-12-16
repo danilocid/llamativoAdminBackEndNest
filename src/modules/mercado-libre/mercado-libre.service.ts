@@ -4,7 +4,9 @@ import {
   Injectable,
   InternalServerErrorException,
   NotFoundException,
+  ConflictException,
 } from '@nestjs/common';
+import { USUARIO_SISTEMA } from 'src/common/utils/db-errors.util';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { GoogleLoggingService } from '../../common/services/google-logging.service';
@@ -131,6 +133,8 @@ export class MercadoLibreService {
       // Variaciones vigentes de cada publicación activa, para que la
       // validación inversa pueda detectar variantes eliminadas
       const variacionesPorPublicacion: Record<string, string[]> = {};
+      // Publicaciones que fallaron: se informan al final sin cortar el resto
+      const publicacionesConError: { id: string; error: string }[] = [];
 
       for (const product of response.data.results) {
         let productDetails = null;
@@ -204,12 +208,28 @@ export class MercadoLibreService {
             'listProducts',
             'mercado-libre',
           );
-          throw new InternalServerErrorException(
-            'Error al obtener detalles del producto de Mercado Libre: ' +
-              error.message,
-          );
+          // Un ítem con error no debe cortar la revisión de los demás (ni el
+          // resto del job): se sigue con el siguiente
+          publicacionesConError.push({ id: product, error: error.message });
         }
       }
+
+      if (publicacionesConError.length > 0) {
+        await this.googleLoggingService.log(
+          'Publicaciones de Mercado Libre que no se pudieron revisar',
+          { total: publicacionesConError.length, publicacionesConError },
+          'WARNING',
+          'listProducts',
+          'mercado-libre',
+        );
+        await this.productSyncService.createProductNotification(
+          'Publicaciones de ML sin revisar',
+          `${publicacionesConError.length} publicaciones no se pudieron revisar: ${publicacionesConError
+            .map((p) => p.id)
+            .join(', ')}`.substring(0, 255),
+        );
+      }
+      response.data.publicacionesConError = publicacionesConError;
 
       // Recorrido inverso: que todo producto marcado como publicado en la base
       // de datos tenga realmente una publicación activa en Mercado Libre.
@@ -530,7 +550,6 @@ export class MercadoLibreService {
               );
             }
           }
-          console.log(newData.includes(shipmentId));
           newData.push({
             idShipment: shipmentId,
             fulfilled: order.fulfilled,
@@ -1105,7 +1124,10 @@ export class MercadoLibreService {
     };
   }
 
-  async asociarVentaMl(dto: AsociarVentaMlDto) {
+  async asociarVentaMl(
+    dto: AsociarVentaMlDto,
+    usuarioId: number = USUARIO_SISTEMA,
+  ) {
     const ventaMl = await this.ventaMlRepository.findOne({
       where: { id: dto.venta_ml_id },
       relations: ['detalles'],
@@ -1150,7 +1172,7 @@ export class MercadoLibreService {
       where: { documento: dto.documento, tipo_documento: documentType },
     });
     if (saleExist) {
-      throw new NotFoundException(
+      throw new ConflictException(
         'Ya existe una venta con ese número de documento',
       );
     }
@@ -1250,7 +1272,7 @@ export class MercadoLibreService {
       sale.costo_neto = totalCostoNeto;
       sale.costo_imp = totalCostoImp;
       sale.fecha = new Date();
-      sale.usuario = 1;
+      sale.usuario = usuarioId;
 
       const saleSaved = await manager.getRepository(Sales).save(sale);
 

@@ -68,7 +68,7 @@ export class ReceptionsService {
 
     const reception = await queryBuilder.getOne();
     if (!reception) {
-      throw new Error('Reception not found');
+      throw new NotFoundException('Recepción no encontrada');
     }
 
     const details = await this.receptionDetailsRepository.find({

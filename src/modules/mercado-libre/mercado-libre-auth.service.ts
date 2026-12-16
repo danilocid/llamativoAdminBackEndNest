@@ -14,6 +14,10 @@ import { GetCodeDto } from './dto/get-code.dto';
  */
 export const DIAS_RETENCION_TOKENS_ML = 7;
 
+/** Redirect URI registrada en la app de Mercado Libre (se puede cambiar con ML_REDIRECT_URI) */
+const ML_REDIRECT_URI_POR_DEFECTO =
+  'https://llamativo-admin-backend-832653590074.us-central1.run.app/mercado-libre';
+
 @Injectable()
 export class MercadoLibreAuthService {
   constructor(
@@ -76,8 +80,7 @@ export class MercadoLibreAuthService {
       client_id: process.env.ML_CLIENT_ID,
       client_secret: process.env.ML_CLIENT_SECRET,
       refresh_token: token.refreshToken,
-      redirect_uri:
-        'https://llamativo-admin-backend-832653590074.us-central1.run.app/mercado-libre',
+      redirect_uri: process.env.ML_REDIRECT_URI || ML_REDIRECT_URI_POR_DEFECTO,
     };
     const headers = {
       'Content-Type': 'application/x-www-form-urlencoded',

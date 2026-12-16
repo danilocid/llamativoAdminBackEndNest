@@ -44,25 +44,29 @@ export class ProductInventoryDto {
   descripcion?: string;
 }
 export class SaveInventoryDto {
-  @ApiProperty()
-  @IsNotEmpty()
+  // Informativo: el backend recalcula los totales desde el detalle
+  @ApiProperty({ required: false })
+  @IsOptional()
   @IsNumber()
-  costo_neto: number;
+  costo_neto?: number;
 
-  @ApiProperty()
-  @IsNotEmpty()
+  // Informativo: el backend recalcula los totales desde el detalle
+  @ApiProperty({ required: false })
+  @IsOptional()
   @IsNumber()
-  costo_imp: number;
+  costo_imp?: number;
 
-  @ApiProperty()
-  @IsNotEmpty()
+  // Informativo: el backend recalcula los totales desde el detalle
+  @ApiProperty({ required: false })
+  @IsOptional()
   @IsNumber()
-  entradas: number;
+  entradas?: number;
 
-  @ApiProperty()
-  @IsNotEmpty()
+  // Informativo: el backend recalcula los totales desde el detalle
+  @ApiProperty({ required: false })
+  @IsOptional()
   @IsNumber()
-  salidas: number;
+  salidas?: number;
 
   @ApiProperty()
   @IsNotEmpty()
