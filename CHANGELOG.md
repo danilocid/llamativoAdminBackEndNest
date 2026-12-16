@@ -7,6 +7,12 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.32] - 2026-12-16
+
+### Fixed
+- La app no levantaba si fallaba una migración: `migrationsRun` era `true` en `DatabaseModule`, así que el error cortaba la conexión y agotaba los reintentos. Ahora las migraciones las corre solo `main.ts`, que registra el error y deja arrancar la app.
+- La migración del índice único `UQ_ventas_documento_tipo` ya no falla cuando el usuario de la base no tiene el permiso `INDEX` (el caso del hosting). Deja un aviso en el log con el SQL para crear el índice desde phpMyAdmin.
+
 ## [2.0.31] - 2026-12-16
 
 ### Fixed

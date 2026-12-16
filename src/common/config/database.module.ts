@@ -76,7 +76,11 @@ const numero = (
             NotificationsColorSubscriber,
           ],
           migrations: ['dist/common/migrations/*{.ts,.js}'],
-          migrationsRun: true,
+          // Las migraciones las ejecuta main.ts después de crear la app: si
+          // una falla queda en el log y la app arranca igual. Con
+          // migrationsRun: true el error tumbaba la conexión (y los
+          // reintentos) y la app no levantaba.
+          migrationsRun: false,
           synchronize: configService.get('DB_SYNCHRONIZE') === 'true',
 
           poolSize,
