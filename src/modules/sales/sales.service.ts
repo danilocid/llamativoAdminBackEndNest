@@ -1,5 +1,6 @@
 import { Sales } from './entities/sales.entity';
 import { resolverOrden } from 'src/common/utils/orden.util';
+import { registrarVenta } from './registrar-venta';
 import {
   esErrorDuplicado,
   USUARIO_SISTEMA,
@@ -23,7 +24,6 @@ import { ProductMovementDetail } from '../products-movements/entities/product_mo
 import { ProductMovementType } from '../products-movements/entities/product_movement_type.entity';
 import { SalesExtraCosts } from './entities/sales-extra-costs.entity';
 import { SalesExtraCostDetails } from './entities/sales-extra-cost-details.entity';
-import { descontarStock } from '../../common/utils/stock.util';
 
 /** Columnas por las que se puede ordenar el listado de ventas */
 export const COLUMNAS_ORDEN_VENTAS = ['id', 'documento', 'fecha'] as const;
@@ -126,7 +126,12 @@ export class SalesService {
   // sin stock) no queda ninguna parte de la venta guardada.
   async createSale(t: CreateSaleDto, usuarioId: number = USUARIO_SISTEMA) {
     try {
-      return await this.guardarVenta(t, usuarioId);
+      const venta = await this.guardarVenta(t, usuarioId);
+      return {
+        serverResponseCode: 201,
+        serverResponseMessage: 'Venta creada.',
+        data: { id: venta.id },
+      };
     } catch (error: unknown) {
       // Dos peticiones simultáneas con el mismo documento: el índice único
       // rechaza la segunda
@@ -139,8 +144,6 @@ export class SalesService {
 
   private guardarVenta(t: CreateSaleDto, usuarioId: number) {
     return this.dataSource.transaction(async (manager) => {
-      const sale = new Sales();
-
       //validate the client
       const client = await manager.findOne(Entities, {
         where: { rut: t.cliente },
@@ -148,7 +151,6 @@ export class SalesService {
       if (!client) {
         throw new NotFoundException('Cliente no encontrado.');
       }
-      sale.cliente = client;
 
       //validate the document type
       const documentType = await manager.findOne(DocumentType, {
@@ -157,7 +159,6 @@ export class SalesService {
       if (!documentType) {
         throw new NotFoundException('Tipo de documento no encontrado.');
       }
-      sale.tipo_documento = documentType;
 
       //validate if is there a sale with the same document number and document type
       const saleExist = await manager.findOne(Sales, {
@@ -177,7 +178,6 @@ export class SalesService {
       if (!paymentMethod) {
         throw new NotFoundException('Medio de pago no encontrado.');
       }
-      sale.medio_pago = paymentMethod;
 
       //validate each extra cost
       const extraCostEntities: SalesExtraCosts[] = [];
@@ -211,70 +211,32 @@ export class SalesService {
         productEntities.push(productExist);
       }
 
-      const productMovementType = await manager.findOne(ProductMovementType, {
-        where: { tipo_movimiento: 'venta' },
+      return registrarVenta(manager, {
+        documento: t.documento,
+        tipo_documento: documentType,
+        cliente: client,
+        medio_pago: paymentMethod,
+        usuario: usuarioId,
+        lineas: t.productos.map((product, index) => ({
+          articulo: productEntities[index],
+          cantidad: product.cantidad,
+          precio_neto: product.precio_neto,
+          precio_imp: product.precio_imp,
+          costo_neto: product.costo_neto,
+          costo_imp: product.costo_imp,
+        })),
+        costosExtra: t.extraCosts.map((extraCost, index) => ({
+          tipo: extraCostEntities[index],
+          monto: extraCost.value,
+        })),
+        // Los totales de la venta manual los calcula el front (se respetan)
+        totales: {
+          monto_neto: t.monto_neto,
+          monto_imp: t.monto_imp,
+          costo_neto: t.costo_neto,
+          costo_imp: t.costo_imp,
+        },
       });
-
-      //save the sale
-      sale.documento = t.documento;
-      sale.monto_neto = t.monto_neto;
-      sale.monto_imp = t.monto_imp;
-      sale.fecha = new Date();
-      sale.usuario = usuarioId;
-      sale.costo_neto = t.costo_neto;
-      sale.costo_imp = t.costo_imp;
-      const saleSaved = await manager.save(sale);
-
-      //save the extra costs
-      for (const [index, extraCost] of t.extraCosts.entries()) {
-        const saleExtraCost = new SalesExtraCostDetails();
-        saleExtraCost.venta = saleSaved;
-        saleExtraCost.costo_extra = extraCostEntities[index];
-        saleExtraCost.monto = extraCost.value;
-        await manager.save(saleExtraCost);
-      }
-
-      //save the details of the sale
-      for (const [index, product] of t.productos.entries()) {
-        const articulo = productEntities[index];
-
-        //descontar stock de forma atómica: falla si no alcanza
-        const descontado = await descontarStock(
-          manager,
-          articulo.id,
-          product.cantidad,
-        );
-        if (!descontado) {
-          const actual = await manager.findOne(Products, {
-            where: { id: articulo.id },
-          });
-          throw new BadRequestException(
-            `Stock insuficiente para "${articulo.descripcion}" ` +
-              `(disponible: ${actual?.stock ?? 0}, solicitado: ${product.cantidad}).`,
-          );
-        }
-
-        const detail = new SalesDetails();
-        detail.venta = saleSaved;
-        detail.articulo = articulo;
-        detail.cantidad = product.cantidad;
-        detail.precio_neto = product.precio_neto;
-        detail.precio_imp = product.precio_imp;
-        detail.costo_neto = product.costo_neto;
-        detail.costo_imp = product.costo_imp;
-        await manager.save(detail);
-
-        // save the product movement
-        const productMovementDetail = new ProductMovementDetail();
-        productMovementDetail.producto = articulo;
-        productMovementDetail.cantidad = product.cantidad;
-        productMovementDetail.createdAt = new Date();
-        productMovementDetail.movimiento = productMovementType;
-        productMovementDetail.id_movimiento = saleSaved.id;
-        await manager.save(productMovementDetail);
-      }
-
-      return saleSaved;
     });
   }
 

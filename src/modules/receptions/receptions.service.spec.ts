@@ -99,7 +99,11 @@ describe('ReceptionsService', () => {
     it('guarda la recepción, su detalle y el movimiento, y suma el stock de forma atómica', async () => {
       const result = await service.createReception(dto());
 
-      expect(result).toEqual({ data: 'Reception created' });
+      expect(result).toEqual({
+        serverResponseCode: 201,
+        serverResponseMessage: 'Recepción creada.',
+        data: { id: 80 },
+      });
       expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
       expect(mockSumarStock).toHaveBeenCalledWith(manager, 1, 5);
       expect(guardadosDe(ReceptionDetails)).toHaveLength(1);

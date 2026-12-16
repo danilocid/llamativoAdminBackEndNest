@@ -6,6 +6,7 @@ import { Notification } from '../notifications/entities/notification.entity';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { NotificationsService } from '../notifications/notifications.service';
 import { MercadoLibreService } from '../mercado-libre/mercado-libre.service';
+import { SincronizacionVentasMlService } from '../mercado-libre/sincronizacion-ventas-ml.service';
 import { GoogleLoggingService } from 'src/common/services/google-logging.service';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { CreateProductDto } from './dto/create-product.dto';
@@ -118,6 +119,10 @@ describe('ProductsService', () => {
       .mockImplementation(async () => undefined),
   };
 
+  const mockSincronizacionVentasMlService: any = {
+    syncSales: jest.fn().mockImplementation(async () => ({ nuevas: 0 })),
+  };
+
   const mockMercadoLibreService: any = {
     listProducts: jest.fn().mockImplementation(async () => undefined),
   };
@@ -162,6 +167,10 @@ describe('ProductsService', () => {
         {
           provide: MercadoLibreService,
           useValue: mockMercadoLibreService,
+        },
+        {
+          provide: SincronizacionVentasMlService,
+          useValue: mockSincronizacionVentasMlService,
         },
         {
           provide: GoogleLoggingService,
@@ -533,6 +542,7 @@ describe('ProductsService', () => {
       expect(
         mockWoocommerceService.revisarStocksDesdeBaseDeDatos,
       ).toHaveBeenCalled();
+      expect(mockSincronizacionVentasMlService.syncSales).toHaveBeenCalled();
       expect(mockGoogleLoggingService.log).toHaveBeenCalledWith(
         'Error revisando los productos de Mercado Libre al validar artículos inactivos',
         { error: 'ML caído' },

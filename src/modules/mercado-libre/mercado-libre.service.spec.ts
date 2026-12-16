@@ -3,8 +3,14 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { HttpService } from '@nestjs/axios';
 import { of, throwError } from 'rxjs';
-import { NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { MercadoLibreService } from './mercado-libre.service';
+import { VentasMlService } from './ventas-ml.service';
+import { SincronizacionVentasMlService } from './sincronizacion-ventas-ml.service';
 import { MercadoLibreAuthService } from './mercado-libre-auth.service';
 import { ProductSyncService } from './product-sync.service';
 import { TelegramService } from '../settings/telegram.service';
@@ -84,11 +90,16 @@ describe('MercadoLibreService', () => {
 
   // Se nombra para poder inspeccionar las condiciones del filtro de paquete
   const mockVentaMlRepository = createMockRepository();
+  let moduleRef: TestingModule;
+  let ventasMlService: VentasMlService;
+  let sincronizacionService: SincronizacionVentasMlService;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         MercadoLibreService,
+        VentasMlService,
+        SincronizacionVentasMlService,
         { provide: DataSource, useValue: { transaction: jest.fn() } },
         {
           provide: HttpService,
@@ -165,7 +176,10 @@ describe('MercadoLibreService', () => {
       ],
     }).compile();
 
+    moduleRef = module;
     service = module.get<MercadoLibreService>(MercadoLibreService);
+    ventasMlService = module.get(VentasMlService);
+    sincronizacionService = module.get(SincronizacionVentasMlService);
     httpService = module.get<HttpService>(HttpService);
     mercadoLibreAuthService = module.get<MercadoLibreAuthService>(
       MercadoLibreAuthService,
@@ -191,10 +205,10 @@ describe('MercadoLibreService', () => {
 
   describe('getVentaMlById', () => {
     it('devuelve la venta ML con sus detalles', async () => {
-      const venta = { id: 5, detalles: [] };
+      const venta = { id: 5, detalles: [] as unknown[] };
       mockVentaMlRepository.findOne.mockResolvedValue(venta);
 
-      const result = await service.getVentaMlById(5);
+      const result = await ventasMlService.getVentaMlById(5);
 
       expect(result.serverResponseCode).toBe(200);
       expect(result.data).toBe(venta);
@@ -203,7 +217,7 @@ describe('MercadoLibreService', () => {
     it('lanza NotFoundException (404) cuando la venta ML no existe', async () => {
       mockVentaMlRepository.findOne.mockResolvedValue(null);
 
-      await expect(service.getVentaMlById(999)).rejects.toThrow(
+      await expect(ventasMlService.getVentaMlById(999)).rejects.toThrow(
         new NotFoundException('Venta ML no encontrada.'),
       );
     });
@@ -229,7 +243,7 @@ describe('MercadoLibreService', () => {
     it('filtra por numero de paquete con coincidencia parcial', async () => {
       const qb = usarQueryBuilder();
 
-      const result = await service.getVentasMl(
+      const result = await ventasMlService.getVentasMl(
         1,
         10,
         undefined,
@@ -248,7 +262,7 @@ describe('MercadoLibreService', () => {
     it('no agrega la condicion de paquete cuando el valor viene vacio', async () => {
       const qb = usarQueryBuilder();
 
-      await service.getVentasMl(1, 10, undefined, undefined, '   ');
+      await ventasMlService.getVentasMl(1, 10, undefined, undefined, '   ');
 
       expect(qb.andWhere).not.toHaveBeenCalledWith(
         'venta_ml.id_envio_ml LIKE :paquete',
@@ -259,7 +273,7 @@ describe('MercadoLibreService', () => {
     it('combina el paquete con el resto de filtros y la paginacion', async () => {
       const qb = usarQueryBuilder();
 
-      await service.getVentasMl(2, 5, 'paid', 'false', 'ABC');
+      await ventasMlService.getVentasMl(2, 5, 'paid', 'false', 'ABC');
 
       expect(qb.andWhere).toHaveBeenCalledWith('venta_ml.estado = :estado', {
         estado: 'paid',
@@ -456,9 +470,9 @@ describe('MercadoLibreService', () => {
         data: {
           id: 'MLB123',
           title: 'Test Product',
-          variations: [],
-          sale_terms: [],
-          pictures: [],
+          variations: [] as unknown[],
+          sale_terms: [] as unknown[],
+          pictures: [] as unknown[],
           shipping: {},
           seller_address: {},
         },
@@ -512,8 +526,8 @@ describe('MercadoLibreService', () => {
             { id: 'VAR1', price: 100 },
             { id: 'VAR2', price: 150 },
           ],
-          sale_terms: [],
-          pictures: [],
+          sale_terms: [] as unknown[],
+          pictures: [] as unknown[],
           shipping: {},
           seller_address: {},
         },
@@ -555,9 +569,9 @@ describe('MercadoLibreService', () => {
         data: {
           id: 'MLB123',
           title: 'Test Product',
-          variations: [],
-          sale_terms: [],
-          pictures: [],
+          variations: [] as unknown[],
+          sale_terms: [] as unknown[],
+          pictures: [] as unknown[],
           shipping: {},
           seller_address: {},
         },
@@ -586,7 +600,7 @@ describe('MercadoLibreService', () => {
       };
       const detalleOk = {
         status: 200,
-        data: { id: 'MLB456', title: 'Otro', variations: [] },
+        data: { id: 'MLB456', title: 'Otro', variations: [] as unknown[] },
       };
 
       mockAuthService.getAuthToken.mockResolvedValue('mock-token');
@@ -633,7 +647,7 @@ describe('MercadoLibreService', () => {
       const mockProductList = {
         status: 200,
         data: {
-          results: [],
+          results: [] as unknown[],
         },
       };
 
@@ -658,8 +672,8 @@ describe('MercadoLibreService', () => {
           id: 'MLB123',
           title: 'Test Product',
           variations: [{ id: 'VAR1' }, { id: 'VAR2' }],
-          sale_terms: [],
-          pictures: [],
+          sale_terms: [] as unknown[],
+          pictures: [] as unknown[],
           shipping: {},
           seller_address: {},
         },
@@ -688,7 +702,7 @@ describe('MercadoLibreService', () => {
     it('should skip the publication validation when there are no active listings', async () => {
       const mockProductList = {
         status: 200,
-        data: { results: [] },
+        data: { results: [] as unknown[] },
       };
 
       mockAuthService.getAuthToken.mockResolvedValue('mock-token');
@@ -754,7 +768,11 @@ describe('MercadoLibreService', () => {
           pagina([orden(100, '2026-12-05'), orden(101, '2026-11-01')]),
         );
 
-      const ordenes = await service.obtenerOrdenesDesde(1, {}, '2026-12-01');
+      const ordenes = await sincronizacionService.obtenerOrdenesDesde(
+        1,
+        {},
+        '2026-12-01',
+      );
 
       expect(httpService.get).toHaveBeenCalledTimes(2);
       expect(mockHttpService.get.mock.calls[1][0]).toContain(
@@ -769,7 +787,11 @@ describe('MercadoLibreService', () => {
         pagina([orden(1, '2026-12-10'), orden(2, '2026-12-09')], 2),
       );
 
-      const ordenes = await service.obtenerOrdenesDesde(1, {}, '2026-12-01');
+      const ordenes = await sincronizacionService.obtenerOrdenesDesde(
+        1,
+        {},
+        '2026-12-01',
+      );
 
       expect(httpService.get).toHaveBeenCalledTimes(1);
       expect(ordenes).toHaveLength(2);
@@ -780,7 +802,11 @@ describe('MercadoLibreService', () => {
         .mockReturnValueOnce(pagina(llena('2026-12-10', 0)))
         .mockReturnValueOnce(of({ status: 500, data: { error: 'x' } }));
 
-      const ordenes = await service.obtenerOrdenesDesde(1, {}, '2026-12-01');
+      const ordenes = await sincronizacionService.obtenerOrdenesDesde(
+        1,
+        {},
+        '2026-12-01',
+      );
 
       expect(ordenes).toHaveLength(50);
       expect(googleLoggingService.log).toHaveBeenCalledWith(
@@ -790,6 +816,160 @@ describe('MercadoLibreService', () => {
         'syncSales',
         'mercado-libre',
       );
+    });
+  });
+
+  describe('asociarVentaMl / vincularVentaExistente', () => {
+    let afectadas: number;
+    let ventaGuardada: any;
+    const qb: any = {
+      update: jest.fn().mockReturnThis(),
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      setParameters: jest.fn().mockReturnThis(),
+      execute: jest.fn(async () => ({ affected: afectadas })),
+    };
+    const manager: any = {
+      createQueryBuilder: jest.fn(() => qb),
+      findOne: jest.fn(async () => ({ id: 3, name: 'Envío ML' })),
+      save: jest.fn(async (entidad: any) => {
+        if (entidad instanceof Sales) {
+          entidad.id = 50;
+          ventaGuardada = entidad;
+        }
+        return entidad;
+      }),
+    };
+    const repo = (clase: any): any => moduleRef.get(getRepositoryToken(clase));
+    const ventaMl = (cambios: any = {}) => ({
+      id: 77,
+      venta_id: null,
+      costo_envio: 3990,
+      comision_ml: 0,
+      detalles: [
+        {
+          productos: [
+            { sku: '780', titulo: 'Delantal', cantidad: 2, precio: 11900 },
+          ],
+        },
+      ],
+      ...cambios,
+    });
+    const dto = {
+      venta_ml_id: 77,
+      cliente: '1-9',
+      tipo_documento: 1,
+      documento: 555,
+      medio_pago: 1,
+    } as any;
+
+    beforeEach(() => {
+      afectadas = 1;
+      ventaGuardada = undefined;
+      (moduleRef.get(DataSource) as any).transaction.mockImplementation(
+        (cb: any) => cb(manager),
+      );
+      repo(Entities).findOne.mockResolvedValue({ rut: '1-9' });
+      repo(DocumentType).findOne.mockResolvedValue({ id: 1 });
+      repo(PaymentMethod).findOne.mockResolvedValue({ id: 1 });
+      repo(Sales).findOne.mockResolvedValue(null);
+      mockProductsRepository.findOne.mockResolvedValue({
+        id: 1,
+        descripcion: 'Delantal',
+        stock: 5,
+        costo_neto: 4000,
+        costo_imp: 760,
+        deprecado: false,
+      });
+    });
+
+    it('registra la venta con el IVA separado, la vincula en ambos sentidos y guarda el envío', async () => {
+      mockVentaMlRepository.findOne.mockResolvedValue(ventaMl());
+
+      const result = await ventasMlService.asociarVentaMl(dto, 4);
+
+      expect(result.data).toEqual({ venta_id: 50 });
+      expect(ventaGuardada).toEqual(
+        expect.objectContaining({
+          monto_neto: 20000,
+          monto_imp: 3800,
+          usuario: 4,
+          venta_ml_id: 77,
+        }),
+      );
+      const costo = manager.save.mock.calls
+        .map(([e]: any[]) => e)
+        .find((e: any) => e instanceof SalesExtraCostDetails);
+      expect(costo.monto).toBe(3990);
+      expect(qb.where).toHaveBeenCalledWith('id = :id AND venta_id IS NULL', {
+        id: 77,
+      });
+    });
+
+    it('una venta ML ya asociada responde 409', async () => {
+      mockVentaMlRepository.findOne.mockResolvedValue(ventaMl({ venta_id: 9 }));
+
+      await expect(ventasMlService.asociarVentaMl(dto)).rejects.toThrow(
+        ConflictException,
+      );
+    });
+
+    it('un documento duplicado detectado por el índice único responde 409', async () => {
+      mockVentaMlRepository.findOne.mockResolvedValue(ventaMl());
+      (moduleRef.get(DataSource) as any).transaction.mockImplementation(
+        async () => {
+          throw Object.assign(new Error('Duplicate'), { code: 'ER_DUP_ENTRY' });
+        },
+      );
+
+      await expect(ventasMlService.asociarVentaMl(dto)).rejects.toThrow(
+        'Ya existe una venta con ese número de documento',
+      );
+    });
+
+    it('un producto deprecado responde 400', async () => {
+      mockVentaMlRepository.findOne.mockResolvedValue(ventaMl());
+      mockProductsRepository.findOne.mockResolvedValue({
+        id: 1,
+        descripcion: 'Viejo',
+        deprecado: true,
+      });
+
+      await expect(ventasMlService.asociarVentaMl(dto)).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('vincular una venta existente marca ambas y guarda los costos extra', async () => {
+      mockVentaMlRepository.findOne.mockResolvedValue(ventaMl());
+      repo(Sales).findOne.mockResolvedValue({ id: 50, venta_ml_id: null });
+
+      const result = await ventasMlService.vincularVentaExistente({
+        venta_ml_id: 77,
+        venta_id: 50,
+      });
+
+      expect(result.data).toEqual({ venta_id: 50 });
+      expect(qb.set).toHaveBeenCalledWith({ venta_id: 50 });
+      expect(qb.set).toHaveBeenCalledWith({ venta_ml_id: 77 });
+      expect(
+        manager.save.mock.calls.some(
+          ([e]: any[]) => e instanceof SalesExtraCostDetails,
+        ),
+      ).toBe(true);
+    });
+
+    it('si otra vinculación ganó la carrera responde 409', async () => {
+      mockVentaMlRepository.findOne.mockResolvedValue(ventaMl());
+      repo(Sales).findOne.mockResolvedValue({ id: 50, venta_ml_id: null });
+      afectadas = 0;
+
+      await expect(
+        ventasMlService.vincularVentaExistente({
+          venta_ml_id: 77,
+          venta_id: 50,
+        }),
+      ).rejects.toThrow(ConflictException);
     });
   });
 });

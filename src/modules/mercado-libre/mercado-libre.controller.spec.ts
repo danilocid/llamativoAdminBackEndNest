@@ -1,6 +1,8 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { MercadoLibreController } from './mercado-libre.controller';
 import { MercadoLibreService } from './mercado-libre.service';
+import { SincronizacionVentasMlService } from './sincronizacion-ventas-ml.service';
+import { VentasMlService } from './ventas-ml.service';
 import { MercadoLibreAuthService } from './mercado-libre-auth.service';
 import { GetCodeDto } from './dto/get-code.dto';
 
@@ -25,6 +27,8 @@ describe('MercadoLibreController', () => {
           provide: MercadoLibreService,
           useValue: mockMercadoLibreService,
         },
+        { provide: SincronizacionVentasMlService, useValue: {} },
+        { provide: VentasMlService, useValue: {} },
         {
           provide: MercadoLibreAuthService,
           useValue: mockMercadoLibreAuthService,
@@ -78,7 +82,7 @@ describe('MercadoLibreController', () => {
       const mockProducts = {
         data: {
           results: ['MLB123', 'MLB456'],
-          details: [],
+          details: [] as unknown[],
         },
       };
 
@@ -87,7 +91,11 @@ describe('MercadoLibreController', () => {
       const result = await controller.listProducts();
 
       expect(mercadoLibreService.listProducts).toHaveBeenCalled();
-      expect(result).toEqual(mockProducts);
+      expect(result).toEqual({
+        serverResponseCode: 200,
+        serverResponseMessage: 'Publicaciones de Mercado Libre revisadas.',
+        ...mockProducts,
+      });
     });
 
     it('should handle errors from service', async () => {

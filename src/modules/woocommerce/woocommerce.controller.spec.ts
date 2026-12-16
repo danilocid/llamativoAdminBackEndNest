@@ -11,6 +11,7 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { WoocommerceController } from './woocommerce.controller';
 import { WoocommerceService } from './woocommerce.service';
+import { WoocommerceDesdeMlService } from './woocommerce-desde-ml.service';
 
 describe('WoocommerceController', () => {
   let controller: WoocommerceController;
@@ -21,8 +22,6 @@ describe('WoocommerceController', () => {
 
   const mockWoocommerceService = {
     listProducts: listProductsMock,
-    syncPublishedProductFromMercadoLibre:
-      syncPublishedProductFromMercadoLibreMock,
     notificarCambiosDeSincronizacion: notificarCambiosDeSincronizacionMock,
   };
 
@@ -33,6 +32,13 @@ describe('WoocommerceController', () => {
         {
           provide: WoocommerceService,
           useValue: mockWoocommerceService,
+        },
+        {
+          provide: WoocommerceDesdeMlService,
+          useValue: {
+            syncPublishedProductFromMercadoLibre:
+              syncPublishedProductFromMercadoLibreMock,
+          },
         },
       ],
     }).compile();
@@ -48,7 +54,12 @@ describe('WoocommerceController', () => {
   it('debe delegar listProducts al servicio y notificar los cambios', async () => {
     const dto = { page: 1, per_page: 20, sincronizar: true };
     const cambios = { precios: ['A'], stocks: ['B'] };
-    const expected = { data: [], total: '0', totalPages: '0', cambios };
+    const expected = {
+      data: [] as unknown[],
+      total: '0',
+      totalPages: '0',
+      cambios,
+    };
     listProductsMock.mockImplementation(async () => expected);
 
     const result = await controller.listProducts(dto as any);
@@ -58,7 +69,11 @@ describe('WoocommerceController', () => {
       soloLectura: false,
     });
     expect(notificarCambiosDeSincronizacionMock).toHaveBeenCalledWith(cambios);
-    expect(result).toBe(expected);
+    expect(result).toEqual({
+      serverResponseCode: 200,
+      serverResponseMessage: 'Productos de WooCommerce obtenidos.',
+      ...expected,
+    });
   });
 
   it('debe pedir solo lectura cuando sincronizar viene en false', async () => {
@@ -88,8 +103,12 @@ describe('WoocommerceController', () => {
 
     const result = await controller.syncPublishedProductFromMercadoLibre();
 
-    expect(service.syncPublishedProductFromMercadoLibre).toHaveBeenCalled();
-    expect(result).toBe(expected);
+    expect(syncPublishedProductFromMercadoLibreMock).toHaveBeenCalled();
+    expect(result).toEqual({
+      serverResponseCode: 200,
+      serverResponseMessage: 'Sincronización desde Mercado Libre ejecutada.',
+      data: expected,
+    });
   });
 
   it('exige JWT en todos los endpoints (escriben en la tienda real)', () => {

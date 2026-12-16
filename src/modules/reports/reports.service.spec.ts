@@ -57,7 +57,7 @@ describe('ReportsService', () => {
   });
 
   describe('getMonthlySales: período de comparación', () => {
-    const vacio = { data: [] };
+    const vacio = { data: [] as unknown[] };
 
     const espiar = () => {
       const ventas = jest

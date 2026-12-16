@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { MercadoLibreController } from './mercado-libre.controller';
 import { MercadoLibreService } from './mercado-libre.service';
+import { SincronizacionVentasMlService } from './sincronizacion-ventas-ml.service';
+import { VentasMlService } from './ventas-ml.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { MercadoLibreToken } from './entities/mercado-libre.entity';
 import { VentaMl } from './entities/venta-ml.entity';
@@ -27,19 +29,36 @@ import { SettingsModule } from '../settings/settings.module';
     HttpModule,
     SettingsModule,
     TypeOrmModule.forFeature([
-      MercadoLibreToken, Products, Notification, VentaMl, DetalleVentaMl,
-      Sales, SalesDetails, SalesExtraCosts, SalesExtraCostDetails,
-      Entities, DocumentType, PaymentMethod,
-      ProductMovementDetail, ProductMovementType,
+      MercadoLibreToken,
+      Products,
+      Notification,
+      VentaMl,
+      DetalleVentaMl,
+      Sales,
+      SalesDetails,
+      SalesExtraCosts,
+      SalesExtraCostDetails,
+      Entities,
+      DocumentType,
+      PaymentMethod,
+      ProductMovementDetail,
+      ProductMovementType,
     ]),
   ],
   controllers: [MercadoLibreController],
   providers: [
     MercadoLibreService,
+    SincronizacionVentasMlService,
+    VentasMlService,
     MercadoLibreAuthService,
     ProductSyncService,
     GoogleLoggingService,
   ],
-  exports: [MercadoLibreService, MercadoLibreAuthService, ProductSyncService],
+  exports: [
+    MercadoLibreService,
+    MercadoLibreAuthService,
+    ProductSyncService,
+    SincronizacionVentasMlService,
+  ],
 })
 export class MercadoLibreModule {}

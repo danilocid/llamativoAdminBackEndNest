@@ -241,7 +241,10 @@ describe('ProductSyncService', () => {
         });
 
         it('no asigna id_variante_ml al producto no-variante encontrado por SKU', async () => {
-          const freshProduct = { ...mockProduct, id_variante_ml: null };
+          const freshProduct = {
+            ...mockProduct,
+            id_variante_ml: null as unknown,
+          };
           mockProductsRepository.findOne
             .mockResolvedValueOnce(null)
             .mockResolvedValueOnce(freshProduct);

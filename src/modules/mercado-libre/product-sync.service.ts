@@ -6,6 +6,19 @@ import { Notification } from '../notifications/entities/notification.entity';
 import { GoogleLoggingService } from 'src/common/services/google-logging.service';
 
 // product-sync.service.ts
+/** Atributo de una publicación o variante de Mercado Libre (p. ej. SELLER_SKU) */
+interface AtributoMl {
+  id: string;
+  value_name?: string;
+}
+
+/** Diferencia de stock, precio o enlace entre la base de datos y Mercado Libre */
+interface DiferenciaProductoMl {
+  type: 'stock' | 'price' | 'link';
+  dbValue: number | string;
+  mlValue: number | string;
+}
+
 @Injectable()
 export class ProductSyncService {
   constructor(
@@ -32,7 +45,7 @@ export class ProductSyncService {
       // Si no existe el producto, intentar buscarlo por SKU para actualizarlo
       if (isVariant && variation.attributes) {
         const sku = variation.attributes.find(
-          (attribute) => attribute.id === 'SELLER_SKU',
+          (attribute: AtributoMl) => attribute.id === 'SELLER_SKU',
         )?.value_name;
 
         if (sku) {
@@ -68,7 +81,7 @@ export class ProductSyncService {
         }
       } else if (!isVariant && productDetails.data.attributes) {
         const sku = productDetails.data.attributes.find(
-          (attribute) => attribute.id === 'SELLER_SKU',
+          (attribute: AtributoMl) => attribute.id === 'SELLER_SKU',
         )?.value_name;
 
         if (sku) {
@@ -139,10 +152,14 @@ export class ProductSyncService {
         `/articulos/ver/${product.id}`,
       );
 
-      return { hasDifferences: false, differences: [], skipped: true };
+      return {
+        hasDifferences: false,
+        differences: [] as DiferenciaProductoMl[],
+        skipped: true,
+      };
     }
 
-    const differences = [];
+    const differences: DiferenciaProductoMl[] = [];
 
     // Validar si el stock en la base de datos es diferente al stock de Mercado Libre
     if (product.stock !== productDetails.available_quantity) {

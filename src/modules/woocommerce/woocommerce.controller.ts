@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { WoocommerceService } from './woocommerce.service';
+import { WoocommerceDesdeMlService } from './woocommerce-desde-ml.service';
 import { ListWoocommerceProductsDto } from './dto/list-woocommerce-products.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 
@@ -10,7 +11,10 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 @UseGuards(JwtAuthGuard)
 @Controller('woocommerce')
 export class WoocommerceController {
-  constructor(private readonly woocommerceService: WoocommerceService) {}
+  constructor(
+    private readonly woocommerceService: WoocommerceService,
+    private readonly woocommerceDesdeMlService: WoocommerceDesdeMlService,
+  ) {}
 
   @Get('products')
   async listProducts(@Query() t: ListWoocommerceProductsDto) {
@@ -23,11 +27,21 @@ export class WoocommerceController {
       resultado.cambios,
     );
 
-    return resultado;
+    return {
+      serverResponseCode: 200,
+      serverResponseMessage: 'Productos de WooCommerce obtenidos.',
+      ...resultado,
+    };
   }
 
   @Post('products/sync-from-mercado-libre')
-  syncPublishedProductFromMercadoLibre() {
-    return this.woocommerceService.syncPublishedProductFromMercadoLibre();
+  async syncPublishedProductFromMercadoLibre() {
+    const resultados =
+      await this.woocommerceDesdeMlService.syncPublishedProductFromMercadoLibre();
+    return {
+      serverResponseCode: 200,
+      serverResponseMessage: 'Sincronización desde Mercado Libre ejecutada.',
+      data: resultados,
+    };
   }
 }

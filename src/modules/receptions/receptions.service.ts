@@ -52,6 +52,8 @@ export class ReceptionsService {
     queryBuilder.take(10);
     const [result, total] = await queryBuilder.getManyAndCount();
     return {
+      serverResponseCode: 200,
+      serverResponseMessage: 'Recepciones obtenidas.',
       data: result,
       total: total,
       page: t.page,
@@ -77,8 +79,9 @@ export class ReceptionsService {
     });
 
     return {
-      reception: reception,
-      details: details,
+      serverResponseCode: 200,
+      serverResponseMessage: 'Recepción obtenida.',
+      data: { reception, details },
     };
   }
 
@@ -149,7 +152,9 @@ export class ReceptionsService {
         await manager.save(productMovementDetail);
       }
       return {
-        data: 'Reception created',
+        serverResponseCode: 201,
+        serverResponseMessage: 'Recepción creada.',
+        data: { id: reception.id },
       };
     });
   }

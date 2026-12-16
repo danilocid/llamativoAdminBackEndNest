@@ -142,7 +142,11 @@ describe('SalesService', () => {
       const venta = await service.createSale(dto());
 
       expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
-      expect(venta.id).toBe(50);
+      expect(venta).toEqual({
+        serverResponseCode: 201,
+        serverResponseMessage: 'Venta creada.',
+        data: { id: 50 },
+      });
       expect(mockDescontarStock).toHaveBeenCalledWith(manager, 1, 2);
       expect(guardadosDe(SalesDetails)).toHaveLength(1);
       const [movimiento] = guardadosDe(ProductMovementDetail) as any[];

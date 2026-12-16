@@ -7,6 +7,21 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.31] - 2026-12-16
+
+### Fixed
+- Asociar una venta de Mercado Libre ahora guarda `ventas.venta_ml_id`. Asociar o vincular dos veces la misma venta responde 409.
+
+### Changed
+- La creación de ventas está unificada en `registrarVenta` (`sales/registrar-venta.ts`), que usan la venta manual y la asociación de ventas de ML. Descuenta el stock de forma atómica y registra los movimientos en la misma transacción.
+- `MercadoLibreService` se dividió en tres servicios: `MercadoLibreService` (publicaciones), `SincronizacionVentasMlService` (sincronización de órdenes) y `VentasMlService` (listar, ver, asociar y vincular). Se eliminaron 4 métodos sin uso.
+- `WoocommerceService` se dividió en `WoocommerceApiService` (cliente HTTP y autenticación), `WoocommerceDesdeMlService` (crea en Woo los productos de ML) y `woocommerce.utils.ts`. Las rutas de la API no cambian.
+- Formato estándar `{ serverResponseCode, serverResponseMessage, data }` en:
+  - `POST /sales` y `POST /receptions`, que devuelven `data: { id }`;
+  - `GET /receptions` y `GET /receptions/:id`, cuyo detalle va en `data: { reception, details }`;
+  - los listados de productos y ventas de ML y los endpoints de WooCommerce.
+- TypeScript con `noImplicitAny`, `strictBindCallApply`, `noFallthroughCasesInSwitch` y `forceConsistentCasingInFileNames`. Se agregaron tipos explícitos en reportes y en la sincronización de Woo y de ML.
+
 ## [2.0.30] - 2026-12-16
 
 ### Fixed

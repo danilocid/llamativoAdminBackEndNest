@@ -10,6 +10,34 @@ import { InsertReportDataDto } from './dto/insert-report-data.dto';
 import { GoogleLoggingService } from 'src/common/services/google-logging.service';
 import { Injectable } from '@nestjs/common';
 
+/** Tipo de documento presente en alguno de los periodos comparados */
+export interface TipoDocumentoReporte {
+  id: number;
+  name: string;
+}
+
+/** Ventas de un mes agrupadas por tipo de documento */
+export interface VentasPorTipoDocumento extends TipoDocumentoReporte {
+  total: number;
+  count: number;
+  cost: number;
+  gross: number;
+  extraCosts: number;
+}
+
+/** Fila del resumen mensual: un tipo de documento en los tres periodos comparados */
+export interface FilaResumenVentas extends TipoDocumentoReporte {
+  currentMonth: number;
+  currentMonthCount: number;
+  previousMonth: number;
+  previousMonthCount: number;
+  previousYear: number;
+  previousYearCount: number;
+  currentMonthExtraCosts: number;
+  previousMonthExtraCosts: number;
+  previousYearExtraCosts: number;
+}
+
 @Injectable()
 export class ReportsService {
   constructor(
@@ -41,7 +69,7 @@ export class ReportsService {
     const previousYearSales = await this.getMonthlySalesData(month, year - 1);
 
     // get the unique document types from the current month, previous month, and previous year
-    const docTypes = [];
+    const docTypes: TipoDocumentoReporte[] = [];
     currentMonthSales.data.forEach((sale) => {
       const docExist = docTypes.find((doc) => doc.id === sale.id);
       if (!docExist) {
@@ -73,7 +101,7 @@ export class ReportsService {
     });
 
     // get the total amount of sales for each document type
-    const sales = [];
+    const sales: FilaResumenVentas[] = [];
     let totalCurrentMonth = 0;
     let totalPreviousMonth = 0;
     let totalPreviousYear = 0;
@@ -338,7 +366,7 @@ export class ReportsService {
       ],
     });
 
-    const docTypes = [];
+    const docTypes: VentasPorTipoDocumento[] = [];
     sales.forEach((sale) => {
       // Calculate extra costs for this sale
       const extraCostsTotal =

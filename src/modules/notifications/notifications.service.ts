@@ -1,3 +1,4 @@
+import { ResponseDto } from 'src/common/dto/response.dto';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, LessThan } from 'typeorm';
@@ -16,18 +17,15 @@ export class NotificationsService {
     const notifications = await this.notificationRepository.find();
 
     // Remove readedAt, createdAt and updatedAt fields
-    const notificationsFiltered = [];
-    notifications.forEach((notification) => {
-      notificationsFiltered.push({
-        id: notification.id,
-        title: notification.title,
-        description: notification.description,
-        readed: notification.readed,
-        createdAt: notification.createdAt,
-        url: notification.url,
-        color: notification.color,
-      });
-    });
+    const notificationsFiltered = notifications.map((notification) => ({
+      id: notification.id,
+      title: notification.title,
+      description: notification.description,
+      readed: notification.readed,
+      createdAt: notification.createdAt,
+      url: notification.url,
+      color: notification.color,
+    }));
     return {
       serverResponseCode: 200,
       serverResponseMessage: 'Notificaciones obtenidas.',
@@ -119,7 +117,7 @@ export class NotificationsService {
     };
   }
 
-  async deleteAllNotifications() {
+  async deleteAllNotifications(): Promise<ResponseDto> {
     await this.googleLoggingService.log(
       'Eliminando todas las notificaciones',
       null,

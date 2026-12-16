@@ -10,6 +10,7 @@ import { ResponseDto } from 'src/common/dto/response.dto';
 import { Notification } from '../notifications/entities/notification.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { MercadoLibreService } from '../mercado-libre/mercado-libre.service';
+import { SincronizacionVentasMlService } from '../mercado-libre/sincronizacion-ventas-ml.service';
 import { Injectable } from '@nestjs/common';
 import { GoogleLoggingService } from 'src/common/services/google-logging.service';
 import { WoocommerceService } from '../woocommerce/woocommerce.service';
@@ -45,6 +46,7 @@ export class ProductsService {
     private salesRepository: Repository<Sales>,
     private readonly notificationsService: NotificationsService,
     private mercadoLibreService: MercadoLibreService,
+    private readonly sincronizacionVentasMlService: SincronizacionVentasMlService,
     private readonly woocommerceService: WoocommerceService,
     private readonly googleLoggingService: GoogleLoggingService,
   ) {}
@@ -243,7 +245,8 @@ export class ProductsService {
     // Sincronizar ventas de Mercado Libre junto a la validación de
     // artículos inactivos (proceso disparado por el cron)
     try {
-      const syncSalesResult = await this.mercadoLibreService.syncSales();
+      const syncSalesResult =
+        await this.sincronizacionVentasMlService.syncSales();
       await this.googleLoggingService.log(
         'Sincronización de ventas ML ejecutada al validar artículos inactivos',
         syncSalesResult,

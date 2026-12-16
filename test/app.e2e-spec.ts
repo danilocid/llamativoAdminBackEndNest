@@ -48,7 +48,7 @@ describe('API (e2e)', () => {
         costo_imp: 95,
       },
     ],
-    extraCosts: [],
+    extraCosts: [] as unknown[],
   };
 
   beforeAll(async () => {

@@ -12,6 +12,8 @@ import {
   jest,
 } from '@jest/globals';
 import { WoocommerceService } from './woocommerce.service';
+import { WoocommerceApiService } from './woocommerce-api.service';
+import { WoocommerceDesdeMlService } from './woocommerce-desde-ml.service';
 import { Products } from '../products/entities/products.entity';
 import { MercadoLibreAuthService } from '../mercado-libre/mercado-libre-auth.service';
 import { MercadoLibreService } from '../mercado-libre/mercado-libre.service';
@@ -19,6 +21,8 @@ import { Notification } from '../notifications/entities/notification.entity';
 
 describe('WoocommerceService', () => {
   let service: WoocommerceService;
+  let desdeMl: WoocommerceDesdeMlService;
+  let wooApi: WoocommerceApiService;
   let httpService: HttpService;
 
   const mockHttpService = {
@@ -64,6 +68,8 @@ describe('WoocommerceService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         WoocommerceService,
+        WoocommerceApiService,
+        WoocommerceDesdeMlService,
         { provide: HttpService, useValue: mockHttpService },
         { provide: ConfigService, useValue: mockConfigService },
         {
@@ -80,6 +86,8 @@ describe('WoocommerceService', () => {
     }).compile();
 
     service = module.get<WoocommerceService>(WoocommerceService);
+    desdeMl = module.get(WoocommerceDesdeMlService);
+    wooApi = module.get(WoocommerceApiService);
     httpService = module.get<HttpService>(HttpService);
 
     // Se reasignan en cada test porque jest.clearAllMocks() limpia las
@@ -142,27 +150,27 @@ describe('WoocommerceService', () => {
     } as Products;
 
     jest
-      .spyOn(service as any, 'findDbProductBySku')
+      .spyOn(desdeMl as any, 'findDbProductBySku')
       .mockImplementationOnce(async () => dbProduct1)
       .mockImplementationOnce(async () => dbProduct2);
     jest
-      .spyOn(service as any, 'findWooProductBySku')
+      .spyOn(desdeMl as any, 'findWooProductBySku')
       .mockImplementationOnce(async () => ({
         id: 501,
         permalink: 'https://woo.test/p/501',
       }))
       .mockImplementationOnce(async () => null);
     const updateSpy = jest
-      .spyOn(service as any, 'updateWooLinkInDb')
+      .spyOn(desdeMl as any, 'updateWooLinkInDb')
       .mockImplementation(async () => undefined);
     const createSpy = jest
-      .spyOn(service as any, 'createWooProductFromMl')
+      .spyOn(desdeMl as any, 'createWooProductFromMl')
       .mockImplementation(async () => ({
         id: 777,
         permalink: 'https://woo.test/p/777',
       }));
 
-    const result = await service.syncPublishedProductFromMercadoLibre();
+    const result = await desdeMl.syncPublishedProductFromMercadoLibre();
 
     expect(updateSpy).toHaveBeenCalledTimes(2);
     expect(createSpy).toHaveBeenCalledTimes(1);
@@ -195,7 +203,7 @@ describe('WoocommerceService', () => {
       of({ data: { id: 99, name: 'Delantales' } }),
     );
 
-    const result = await (service as any).findWooCategoryByName('Delantales');
+    const result = await (desdeMl as any).findWooCategoryByName('Delantales');
 
     expect(httpService.get).toHaveBeenCalledWith(
       'https://woo.test/wp-json/wc/v3/products/categories',
@@ -220,7 +228,7 @@ describe('WoocommerceService', () => {
       .mockReturnValueOnce(throwError(() => ({ response: { status: 401 } })))
       .mockReturnValue(of({ data: [{ id: 99, name: 'Delantales' }] }));
 
-    const result = await (service as any).findWooCategoryByName('Delantales');
+    const result = await (desdeMl as any).findWooCategoryByName('Delantales');
 
     expect(mockHttpService.get).toHaveBeenCalledTimes(2);
     const segunda: any = mockHttpService.get.mock.calls[1][1];
@@ -235,7 +243,7 @@ describe('WoocommerceService', () => {
     expect(result).toEqual({ id: 99, name: 'Delantales' });
 
     // Las siguientes peticiones ya usan el query string directamente
-    await (service as any).findWooCategoryByName('Otra');
+    await (desdeMl as any).findWooCategoryByName('Otra');
     expect(mockHttpService.get).toHaveBeenCalledTimes(3);
     expect(
       (mockHttpService.get.mock.calls[2][1] as any).params.consumer_key,
@@ -248,7 +256,7 @@ describe('WoocommerceService', () => {
     );
 
     await expect(
-      (service as any).llamarWoo(() =>
+      (wooApi as any).llamar(() =>
         firstValueFrom(mockHttpService.get('x', {}) as any),
       ),
     ).rejects.toEqual({ response: { status: 500 } });
@@ -266,7 +274,7 @@ describe('WoocommerceService', () => {
       where: jest.fn().mockReturnThis(),
       getMany: jest.fn().mockImplementation(async () => []),
     });
-    const syncSpy = jest.spyOn(service, 'syncPublishedProductFromMercadoLibre');
+    const syncSpy = jest.spyOn(desdeMl, 'syncPublishedProductFromMercadoLibre');
 
     const result = await service.listProducts({ page: 1, per_page: 10 });
 
@@ -387,13 +395,13 @@ describe('WoocommerceService', () => {
       stock: 4,
     } as Products;
     jest
-      .spyOn(service as any, 'resolveWooCategoriesByTitle')
+      .spyOn(desdeMl as any, 'resolveWooCategoriesByTitle')
       .mockImplementation(async () => []);
     mockHttpService.post.mockReturnValue(
       of({ data: { id: 321, permalink: 'https://woo.test/p/321' } }),
     );
 
-    const result = await (service as any).createWooProductFromMl(
+    const result = await (desdeMl as any).createWooProductFromMl(
       {
         sku: 'SKU321',
         title: 'Delantal Test',
@@ -781,7 +789,7 @@ describe('WoocommerceService', () => {
           cod_barras: `789${i}`,
           stock: 5,
           publicado_ps: true,
-          id_ps: null,
+          id_ps: null as unknown,
           descripcion: `Producto ${sku}`,
         })),
       );

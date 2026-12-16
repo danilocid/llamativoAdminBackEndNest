@@ -14,6 +14,8 @@ import { GetCodeDto } from './dto/get-code.dto';
 import { AsociarVentaMlDto } from './dto/asociar-venta-ml.dto';
 import { VincularVentaExistenteDto } from './dto/vincular-venta-existente.dto';
 import { MercadoLibreService } from './mercado-libre.service';
+import { SincronizacionVentasMlService } from './sincronizacion-ventas-ml.service';
+import { VentasMlService } from './ventas-ml.service';
 import { MercadoLibreAuthService } from './mercado-libre-auth.service';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
 
@@ -23,6 +25,8 @@ export class MercadoLibreController {
   constructor(
     private readonly mercadoLibreService: MercadoLibreService,
     private readonly mercadoLibreAuthService: MercadoLibreAuthService,
+    private readonly sincronizacionVentasMlService: SincronizacionVentasMlService,
+    private readonly ventasMlService: VentasMlService,
   ) {}
 
   // Callback OAuth de Mercado Libre: los servidores de ML redirigen el navegador
@@ -36,48 +40,85 @@ export class MercadoLibreController {
   @UseGuards(JwtAuthGuard)
   @Get('list-products')
   async listProducts() {
-    return this.mercadoLibreService.listProducts();
+    const resultado = await this.mercadoLibreService.listProducts();
+    return {
+      serverResponseCode: 200,
+      serverResponseMessage: 'Publicaciones de Mercado Libre revisadas.',
+      ...resultado,
+    };
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('list-sales')
   async listSales() {
-    return this.mercadoLibreService.listSales();
+    const resultado = await this.sincronizacionVentasMlService.listSales();
+    return {
+      serverResponseCode: 200,
+      serverResponseMessage:
+        resultado.error ?? 'Ventas de Mercado Libre obtenidas.',
+      ...resultado,
+    };
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('sync-sales')
   async syncSales() {
-    return this.mercadoLibreService.syncSales();
+    return this.sincronizacionVentasMlService.syncSales();
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('ventas-ml/:id')
   async getVentaMlById(@Param('id', ParseIntPipe) id: number) {
-    return this.mercadoLibreService.getVentaMlById(id);
+    return this.ventasMlService.getVentaMlById(id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post('ventas-ml/asociar')
   @ApiBody({ type: AsociarVentaMlDto })
   async asociarVentaMl(@Body() dto: AsociarVentaMlDto, @Req() req: any) {
-    return this.mercadoLibreService.asociarVentaMl(dto, req.user?.id);
+    return this.ventasMlService.asociarVentaMl(dto, req.user?.id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Post('ventas-ml/vincular')
   @ApiBody({ type: VincularVentaExistenteDto })
   async vincularVentaExistente(@Body() dto: VincularVentaExistenteDto) {
-    return this.mercadoLibreService.vincularVentaExistente(dto);
+    return this.ventasMlService.vincularVentaExistente(dto);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('ventas-ml')
-  @ApiQuery({ name: 'paquete', required: false, type: String, description: 'Buscar por numero de paquete (id de envio de Mercado Libre)' })
-  @ApiQuery({ name: 'page', required: false, type: Number, description: 'Número de página (default: 1)' })
-  @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Cantidad por página (default: 10)' })
-  @ApiQuery({ name: 'estado', required: false, type: String, description: 'Filtrar por estado (paid, delivered, cancelled, etc.)' })
-  @ApiQuery({ name: 'asociada', required: false, type: String, description: 'Filtrar por asociación: true = asociadas, false = sin asociar' })
+  @ApiQuery({
+    name: 'paquete',
+    required: false,
+    type: String,
+    description: 'Buscar por numero de paquete (id de envio de Mercado Libre)',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    description: 'Número de página (default: 1)',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: 'Cantidad por página (default: 10)',
+  })
+  @ApiQuery({
+    name: 'estado',
+    required: false,
+    type: String,
+    description: 'Filtrar por estado (paid, delivered, cancelled, etc.)',
+  })
+  @ApiQuery({
+    name: 'asociada',
+    required: false,
+    type: String,
+    description:
+      'Filtrar por asociación: true = asociadas, false = sin asociar',
+  })
   async getVentasMl(
     @Query('page') page?: number,
     @Query('limit') limit?: number,
@@ -85,7 +126,7 @@ export class MercadoLibreController {
     @Query('asociada') asociada?: string,
     @Query('paquete') paquete?: string,
   ) {
-    return this.mercadoLibreService.getVentasMl(
+    return this.ventasMlService.getVentasMl(
       page || 1,
       limit || 10,
       estado,

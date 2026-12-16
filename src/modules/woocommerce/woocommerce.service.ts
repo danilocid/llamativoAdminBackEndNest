@@ -9,79 +9,61 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { firstValueFrom } from 'rxjs';
 import { ListWoocommerceProductsDto } from './dto/list-woocommerce-products.dto';
+import { WoocommerceApiService } from './woocommerce-api.service';
+import { WoocommerceDesdeMlService } from './woocommerce-desde-ml.service';
+import {
+  compareProductTitles,
+  resumirLista,
+  truncarTexto,
+} from './woocommerce.utils';
 import { Products } from '../products/entities/products.entity';
 import { MercadoLibreAuthService } from '../mercado-libre/mercado-libre-auth.service';
-import { MercadoLibreService } from '../mercado-libre/mercado-libre.service';
 import { Notification } from '../notifications/entities/notification.entity';
+
+/** Comparación de un producto de WooCommerce con la base de datos y con Mercado Libre */
+export interface SincronizacionProductoWoo {
+  found_in_db: boolean;
+  mercado_libre: {
+    found_in_ml: boolean;
+    ml_id: string | null;
+    ml_title: string | null;
+    title_match: boolean | null;
+    ml_permalink: string | null;
+  };
+  db_id?: number;
+  price_match?: boolean;
+  woo_price?: number;
+  db_price?: number;
+  /** null cuando WooCommerce no gestiona el stock del producto */
+  stock_match?: boolean | null;
+  woo_stock?: number | string;
+  db_stock?: number;
+  permalink?: string;
+  /** Resultado de la actualización en WooCommerce, si hubo que corregirlo */
+  updated?: boolean;
+  /** Producto de la base de datos; solo se usa al procesar y se borra antes de responder */
+  _dbRef?: Products;
+}
 
 @Injectable()
 export class WoocommerceService {
   private readonly logger = new Logger(WoocommerceService.name);
-  private readonly baseUrl: string;
-  private readonly consumerKey: string;
-  private readonly consumerSecret: string;
-  private readonly mlSellerId: string;
 
   constructor(
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
+    private readonly wooApi: WoocommerceApiService,
+    private readonly wooDesdeMl: WoocommerceDesdeMlService,
     private readonly mercadoLibreAuthService: MercadoLibreAuthService,
-    private readonly mercadoLibreService: MercadoLibreService,
     @InjectRepository(Products)
     private readonly productsRepo: Repository<Products>,
     @InjectRepository(Notification)
     private readonly notificationRepo: Repository<Notification>,
-  ) {
-    this.baseUrl = this.configService.get<string>('WOO_BASE_URL');
-    this.consumerKey = this.configService.get<string>('WOO_CONSUMER_KEY');
-    this.consumerSecret = this.configService.get<string>('WOO_CONSUMER_SECRET');
-    this.mlSellerId =
-      this.configService.get<string>('ML_SELLER_ID') ?? '169479376';
-  }
+  ) {}
 
-  /**
-   * Cómo se envían las claves de la API: primero con Basic auth (no quedan en
-   * la URL ni en los logs de acceso). Algunos servidores descartan el header
-   * Authorization; si WooCommerce responde 401 se pasa a las claves en el
-   * query string, como hacía antes este servicio.
-   */
-  private modoAuthWoo: 'basic' | 'query' = 'basic';
-
-  /** Opciones de autenticación de una petición, más sus otros parámetros */
-  private autenticacionWoo(params: Record<string, unknown> = {}) {
-    if (this.modoAuthWoo === 'query') {
-      return {
-        params: {
-          consumer_key: this.consumerKey,
-          consumer_secret: this.consumerSecret,
-          ...params,
-        },
-      };
-    }
-    return {
-      auth: { username: this.consumerKey, password: this.consumerSecret },
-      params,
-    };
-  }
-
-  /**
-   * Ejecuta una petición a WooCommerce. Si la Basic auth es rechazada (401),
-   * cambia al modo query string y la reintenta una vez; `peticion` vuelve a
-   * armar las opciones con autenticacionWoo().
-   */
-  private async llamarWoo<T>(peticion: () => Promise<T>): Promise<T> {
-    try {
-      return await peticion();
-    } catch (error: any) {
-      if (this.modoAuthWoo === 'basic' && error?.response?.status === 401) {
-        this.modoAuthWoo = 'query';
-        this.logger.warn(
-          'WooCommerce rechazó la autenticación Basic (el servidor puede estar descartando el header Authorization); se usan las claves en el query string',
-        );
-        return peticion();
-      }
-      throw error;
-    }
+  /** ID del vendedor en Mercado Libre, para buscar publicaciones por SKU */
+  private get mlSellerId(): string {
+    return this.configService.get<string>('ML_SELLER_ID') ?? '169479376';
   }
 
   async listProducts(
@@ -92,18 +74,12 @@ export class WoocommerceService {
       `Consultando productos WooCommerce | page=${t.page} per_page=${t.per_page} status=${t.status ?? 'any'} search=${t.search ?? ''}`,
     );
     try {
-      const response = await this.llamarWoo(() =>
-        firstValueFrom(
-          this.httpService.get(`${this.baseUrl}/wp-json/wc/v3/products`, {
-            ...this.autenticacionWoo({
-              page: t.page,
-              per_page: t.per_page,
-              ...(t.search && { search: t.search }),
-              ...(t.status && { status: t.status }),
-            }),
-          }),
-        ),
-      );
+      const response = await this.wooApi.get('products', {
+        page: t.page,
+        per_page: t.per_page,
+        ...(t.search && { search: t.search }),
+        ...(t.status && { status: t.status }),
+      });
 
       const wooProducts = (response.data as any[]).map((p) => ({
         id: p.id,
@@ -170,11 +146,14 @@ export class WoocommerceService {
         return mlProduct;
       };
 
+      type ProductoWooComparado = (typeof wooProducts)[number] & {
+        sync: SincronizacionProductoWoo;
+      };
       const products = await Promise.all(
-        wooProducts.map(async (woo) => {
+        wooProducts.map(async (woo): Promise<ProductoWooComparado> => {
           const mlProduct = await getMlProductBySku(woo.sku);
           const titleMatch = mlProduct
-            ? this.compareProductTitles(woo.name, mlProduct.title)
+            ? compareProductTitles(woo.name, mlProduct.title)
             : null;
           const mlSync = {
             found_in_ml: Boolean(mlProduct),
@@ -255,7 +234,7 @@ export class WoocommerceService {
           // reporta la comparacion. La revision y actualizacion de stock
           // quedan reservadas para el job.
           if (opciones.soloLectura === true) {
-            delete (p.sync as any)._dbRef;
+            delete p.sync._dbRef;
             return;
           }
           const body: Record<string, any> = {};
@@ -264,55 +243,40 @@ export class WoocommerceService {
           }
           if (p.sync.stock_match === false) {
             body.manage_stock = true;
-            body.stock_quantity = (p.sync as any)._dbRef.stock;
+            body.stock_quantity = p.sync._dbRef.stock;
           }
           this.logger.log(
-            `Actualizando producto id=${p.id} SKU=${(p as any).sku} | cambios: ${JSON.stringify(body)}`,
+            `Actualizando producto id=${p.id} SKU=${p.sku} | cambios: ${JSON.stringify(body)}`,
           );
           try {
-            await this.llamarWoo(() =>
-              firstValueFrom(
-                this.httpService.post(
-                  `${this.baseUrl}/wp-json/wc/v3/products/${p.id}`,
-                  body,
-                  {
-                    ...this.autenticacionWoo(),
-                    headers: {
-                      'X-HTTP-Method-Override': 'PUT',
-                    },
-                  },
-                ),
-              ),
-            );
+            await this.wooApi.actualizar(`products/${p.id}`, body);
             this.logger.log(`Producto id=${p.id} actualizado correctamente`);
             if (p.sync.price_match === false) {
-              preciosActualizados.push(
-                `${(p as any).name} (SKU ${(p as any).sku})`,
-              );
+              preciosActualizados.push(`${p.name} (SKU ${p.sku})`);
             }
             if (p.sync.stock_match === false) {
               stocksActualizados.push(
-                `${(p as any).name} (SKU ${(p as any).sku}): ${(p.sync as any)._dbRef.stock}`,
+                `${p.name} (SKU ${p.sku}): ${p.sync._dbRef.stock}`,
               );
             }
-            p.sync['updated'] = true;
+            p.sync.updated = true;
           } catch (err: any) {
             const status = err?.response?.status;
             const responseBody = err?.response?.data;
             this.logger.error(
               `Error actualizando producto id=${p.id} | status=${status} | body=${JSON.stringify(responseBody)} | message=${err instanceof Error ? err.message : String(err)}`,
             );
-            p.sync['updated'] = false;
+            p.sync.updated = false;
           }
-          delete (p.sync as any)._dbRef;
+          delete p.sync._dbRef;
         });
 
       await Promise.all(updatePromises);
 
       // Limpiar _dbRef de productos sin actualización
-      products.forEach((p) => delete (p.sync as any)?._dbRef);
+      products.forEach((p) => delete p.sync._dbRef);
 
-      const updated = products.filter((p) => p.sync['updated'] === true).length;
+      const updated = products.filter((p) => p.sync.updated === true).length;
       const outOfSync = products.filter(
         (p) =>
           p.sync.found_in_db &&
@@ -347,17 +311,11 @@ export class WoocommerceService {
     let totalPages = 1;
 
     do {
-      const response = await this.llamarWoo(() =>
-        firstValueFrom(
-          this.httpService.get(`${this.baseUrl}/wp-json/wc/v3/products`, {
-            ...this.autenticacionWoo({
-              page,
-              per_page: perPage,
-              status: 'any',
-            }),
-          }),
-        ),
-      );
+      const response = await this.wooApi.get('products', {
+        page,
+        per_page: perPage,
+        status: 'any',
+      });
 
       wooProducts.push(...((response.data as any[]) ?? []));
       totalPages = Number(response.headers?.['x-wp-totalpages'] ?? 1) || 1;
@@ -472,20 +430,9 @@ export class WoocommerceService {
       if (wooStock === product.stock) continue;
 
       try {
-        await this.llamarWoo(() =>
-          firstValueFrom(
-            this.httpService.post(
-              `${this.baseUrl}/wp-json/wc/v3/products/${woo.id}`,
-              { stock_quantity: product.stock },
-              {
-                ...this.autenticacionWoo(),
-                headers: {
-                  'X-HTTP-Method-Override': 'PUT',
-                },
-              },
-            ),
-          ),
-        );
+        await this.wooApi.actualizar(`products/${woo.id}`, {
+          stock_quantity: product.stock,
+        });
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
         this.logger.error(
@@ -519,14 +466,14 @@ export class WoocommerceService {
     if (productosCorregidos.length > 0) {
       await this.reemplazarNotificacionNoLeida(
         'Stock actualizado en WooCommerce',
-        `Se actualizó el stock de ${productosCorregidos.length} producto(s) en WooCommerce desde la base de datos: ${this.resumirLista(productosCorregidos)}`,
+        `Se actualizó el stock de ${productosCorregidos.length} producto(s) en WooCommerce desde la base de datos: ${resumirLista(productosCorregidos)}`,
         '/articulos',
       );
     }
     if (productosSinPublicacion.length > 0) {
       await this.reemplazarNotificacionNoLeida(
         'Producto sin publicación en WooCommerce',
-        `${productosSinPublicacion.length} producto(s) estaban marcados como publicados pero ya no existen en WooCommerce: ${this.resumirLista(productosSinPublicacion)}`,
+        `${productosSinPublicacion.length} producto(s) estaban marcados como publicados pero ya no existen en WooCommerce: ${resumirLista(productosSinPublicacion)}`,
         '/articulos',
       );
     }
@@ -596,10 +543,6 @@ export class WoocommerceService {
     }
   }
 
-  async syncPublishedProductFromMercadoLibre() {
-    return this.syncAllPublishedMlProductsInWoo();
-  }
-
   async syncForNotifications() {
     let processedPages = 0;
     let totalPages = 1;
@@ -629,331 +572,13 @@ export class WoocommerceService {
       stocks: stocksActualizados,
     });
 
-    const createdFromMl = await this.syncPublishedProductFromMercadoLibre();
+    const createdFromMl =
+      await this.wooDesdeMl.syncPublishedProductFromMercadoLibre();
 
     return {
       processedPages,
       createdFromMl,
     };
-  }
-
-  /**
-   * Sincroniza todos los productos publicados de MercadoLibre en WooCommerce
-   */
-  private async syncAllPublishedMlProductsInWoo() {
-    try {
-      const mlListResponse =
-        await this.mercadoLibreService.getProductListFromML();
-      const publishedItemIds = (mlListResponse.data?.results ?? []) as string[];
-      const results: any[] = [];
-
-      for (const itemId of publishedItemIds) {
-        const productDetailsResponse =
-          await this.mercadoLibreService.getProductDetailsFromMl(itemId);
-        const mlProduct = productDetailsResponse?.data;
-        if (!mlProduct) continue;
-
-        const candidate =
-          this.extractWooCreationCandidateFromMlProduct(mlProduct);
-        if (!candidate) continue;
-
-        const dbProduct = await this.findDbProductBySku(candidate.sku);
-        if (!dbProduct) continue;
-
-        const existingWooProduct = await this.findWooProductBySku(
-          candidate.sku,
-        );
-        if (existingWooProduct) {
-          await this.updateWooLinkInDb(dbProduct, existingWooProduct);
-          results.push({
-            created: false,
-            reason: 'already_exists',
-            sku: candidate.sku,
-            db_id: dbProduct.id,
-            woo_id: existingWooProduct.id,
-            woo_permalink: existingWooProduct.permalink ?? null,
-            ml_id: mlProduct.id,
-            ml_title: candidate.title,
-          });
-          continue;
-        }
-
-        const createdWooProduct = await this.createWooProductFromMl(
-          candidate,
-          dbProduct,
-        );
-        if (!createdWooProduct) continue;
-
-        await this.updateWooLinkInDb(dbProduct, createdWooProduct);
-        results.push({
-          created: true,
-          sku: candidate.sku,
-          db_id: dbProduct.id,
-          woo_id: createdWooProduct.id,
-          woo_permalink: createdWooProduct.permalink ?? null,
-          ml_id: mlProduct.id,
-          ml_title: candidate.title,
-        });
-      }
-
-      return results;
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.warn(
-        `No se pudo sincronizar todos los productos publicados de MercadoLibre en WooCommerce: ${message}`,
-      );
-      return null;
-    }
-  }
-
-  private extractWooCreationCandidateFromMlProduct(mlProduct: any) {
-    if (
-      Array.isArray(mlProduct.variations) &&
-      mlProduct.variations.length > 0
-    ) {
-      for (const variation of mlProduct.variations) {
-        const sku = variation?.attributes?.find(
-          (attribute: any) => attribute.id === 'SELLER_SKU',
-        )?.value_name;
-        if (!sku) {
-          continue;
-        }
-
-        const suffix = (variation.attribute_combinations ?? [])
-          .map((attribute: any) => attribute.value_name)
-          .filter(Boolean)
-          .join(' ');
-
-        return {
-          sku,
-          title: suffix ? `${mlProduct.title} ${suffix}` : mlProduct.title,
-          stock:
-            variation.available_quantity ?? mlProduct.available_quantity ?? 0,
-          description: mlProduct.description ?? mlProduct.plain_text ?? null,
-          ml_permalink: mlProduct.permalink ?? null,
-          images: mlProduct.pictures ?? [],
-        };
-      }
-    }
-
-    const sku = mlProduct.attributes?.find(
-      (attribute: any) => attribute.id === 'SELLER_SKU',
-    )?.value_name;
-    if (!sku) {
-      return null;
-    }
-
-    return {
-      sku,
-      title: mlProduct.title,
-      stock: mlProduct.available_quantity ?? 0,
-      description: mlProduct.description ?? mlProduct.plain_text ?? null,
-      ml_permalink: mlProduct.permalink ?? null,
-      images: mlProduct.pictures ?? [],
-    };
-  }
-
-  private async findDbProductBySku(sku: string) {
-    return this.productsRepo
-      .createQueryBuilder('p')
-      .where('TRIM(p.cod_interno) = :sku OR TRIM(p.cod_barras) = :sku', { sku })
-      .getOne();
-  }
-
-  private async findWooProductBySku(sku: string) {
-    const response = await this.llamarWoo(() =>
-      firstValueFrom(
-        this.httpService.get(`${this.baseUrl}/wp-json/wc/v3/products`, {
-          ...this.autenticacionWoo({
-            sku,
-            per_page: 1,
-          }),
-        }),
-      ),
-    );
-
-    return (response.data as any[])?.[0] ?? null;
-  }
-
-  private async createWooProductFromMl(candidate: any, dbProduct: Products) {
-    const categories = await this.resolveWooCategoriesByTitle(candidate.title);
-    const description = this.buildWooDescription(
-      candidate.description,
-      dbProduct,
-    );
-    const body = {
-      name: candidate.title,
-      type: 'simple',
-      status: 'publish',
-      description,
-      short_description: dbProduct.descripcion,
-      sku: candidate.sku,
-      regular_price: String(dbProduct.venta_neto + dbProduct.venta_imp),
-      manage_stock: true,
-      stock_quantity: dbProduct.stock,
-      stock_status: dbProduct.stock > 0 ? 'instock' : 'outofstock',
-      ...(categories.length > 0 && { categories }),
-      images: (candidate.images ?? []).slice(0, 8).map((image: any) => ({
-        src: image.secure_url ?? image.url,
-      })),
-    };
-
-    try {
-      const response = await this.llamarWoo(() =>
-        firstValueFrom(
-          this.httpService.post(
-            `${this.baseUrl}/wp-json/wc/v3/products`,
-            body,
-            {
-              ...this.autenticacionWoo(),
-            },
-          ),
-        ),
-      );
-
-      this.logger.log(
-        `Producto creado en WooCommerce | SKU=${candidate.sku} id=${response.data?.id}`,
-      );
-
-      await this.createActionNotification(
-        'Producto creado en WooCommerce',
-        `Se creó el producto ${candidate.title} (SKU ${candidate.sku}) en WooCommerce.`,
-        response.data?.permalink ?? `/articulos/ver/${dbProduct.id}`,
-      );
-
-      return response.data ?? null;
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.warn(
-        `No se pudo crear producto en WooCommerce | SKU=${candidate.sku} error=${message}`,
-      );
-      return null;
-    }
-  }
-
-  private buildWooDescription(
-    mlDescription: string | null,
-    dbProduct: Products,
-  ) {
-    const cleanMlDescription = (mlDescription ?? '').trim();
-    if (cleanMlDescription.length > 0) {
-      return cleanMlDescription;
-    }
-
-    return dbProduct.descripcion;
-  }
-
-  private async resolveWooCategoriesByTitle(title?: string) {
-    const normalizedTitle = this.normalizeTitle(title);
-    const categoryNames: string[] = [];
-
-    if (normalizedTitle.includes('delantal')) {
-      categoryNames.push('Delantales');
-    }
-    if (normalizedTitle.includes('jardinera')) {
-      categoryNames.push('Jardineras');
-    }
-
-    if (categoryNames.length === 0) {
-      return [];
-    }
-
-    const categories = await Promise.all(
-      categoryNames.map((categoryName) =>
-        this.findWooCategoryByName(categoryName),
-      ),
-    );
-
-    return categories.filter(Boolean).map((category) => ({ id: category.id }));
-  }
-
-  private async findWooCategoryByName(name: string) {
-    try {
-      const response = await this.llamarWoo(() =>
-        firstValueFrom(
-          this.httpService.get(
-            `${this.baseUrl}/wp-json/wc/v3/products/categories`,
-            {
-              ...this.autenticacionWoo({
-                search: name,
-                per_page: 100,
-              }),
-            },
-          ),
-        ),
-      );
-
-      const categories = (response.data as any[]) ?? [];
-      const normalizedName = this.normalizeTitle(name);
-      const existingCategory =
-        categories.find(
-          (category) => this.normalizeTitle(category.name) === normalizedName,
-        ) ?? null;
-
-      if (existingCategory) {
-        return existingCategory;
-      }
-
-      const createResponse = await this.llamarWoo(() =>
-        firstValueFrom(
-          this.httpService.post(
-            `${this.baseUrl}/wp-json/wc/v3/products/categories`,
-            { name },
-            {
-              ...this.autenticacionWoo(),
-            },
-          ),
-        ),
-      );
-
-      this.logger.log(
-        `Categoría creada en WooCommerce | name=${name} id=${createResponse.data?.id}`,
-      );
-
-      return createResponse.data ?? null;
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.logger.warn(
-        `No se pudo resolver categoría WooCommerce "${name}": ${message}`,
-      );
-      return null;
-    }
-  }
-
-  private async updateWooLinkInDb(dbProduct: Products, wooProduct: any) {
-    const nextId = wooProduct?.id ? String(wooProduct.id) : null;
-    const nextLink = wooProduct?.permalink ?? null;
-
-    if (
-      dbProduct.publicado_ps === true &&
-      dbProduct.id_ps === nextId &&
-      dbProduct.enlace_ps === nextLink
-    ) {
-      return;
-    }
-
-    dbProduct.publicado_ps = true;
-    dbProduct.id_ps = nextId;
-    dbProduct.enlace_ps = nextLink;
-    // update() solo escribe estas columnas: no pisa el stock
-    await this.productsRepo.update(dbProduct.id, {
-      publicado_ps: true,
-      id_ps: nextId,
-      enlace_ps: nextLink,
-    });
-  }
-
-  private async createActionNotification(
-    title: string,
-    description: string,
-    url?: string,
-  ) {
-    await this.notificationRepo.save({
-      title,
-      description,
-      url,
-      readed: false,
-    });
   }
 
   /**
@@ -981,7 +606,7 @@ export class WoocommerceService {
       title,
       // El campo es un varchar(255): el resumen se corta para que la fila
       // siempre se pueda guardar sin importar cuántos productos cambiaron
-      description: this.truncarTexto(description),
+      description: truncarTexto(description),
       url,
       readed: false,
     });
@@ -1005,7 +630,7 @@ export class WoocommerceService {
     if (precios.length > 0) {
       await this.reemplazarNotificacionNoLeida(
         'Producto actualizado en WooCommerce',
-        `Se actualizó el precio de ${precios.length} producto(s) en WooCommerce: ${this.resumirLista(precios)}`,
+        `Se actualizó el precio de ${precios.length} producto(s) en WooCommerce: ${resumirLista(precios)}`,
         '/articulos',
       );
     }
@@ -1013,7 +638,7 @@ export class WoocommerceService {
     if (stocks.length > 0) {
       await this.reemplazarNotificacionNoLeida(
         'Stock actualizado en WooCommerce',
-        `Se actualizó el stock de ${stocks.length} producto(s) en WooCommerce: ${this.resumirLista(stocks)}`,
+        `Se actualizó el stock de ${stocks.length} producto(s) en WooCommerce: ${resumirLista(stocks)}`,
         '/articulos',
       );
     }
@@ -1023,31 +648,8 @@ export class WoocommerceService {
    * Resume una lista de productos para el cuerpo de la notificación, que es un
    * varchar(255) y no admite un detalle por cada producto.
    */
-  private resumirLista(items: string[], maximo = 6): string {
-    return items.length <= maximo
-      ? items.join(' · ')
-      : `${items.slice(0, maximo).join(' · ')} … y ${items.length - maximo} más`;
-  }
 
   /**
    * Corta un texto para que quepa en un varchar(255) sin truncar la fila.
    */
-  private truncarTexto(texto: string, maximo = 250): string {
-    return texto.length > maximo ? `${texto.slice(0, maximo - 1)}…` : texto;
-  }
-
-  private compareProductTitles(wooTitle?: string, mlTitle?: string): boolean {
-    const normalizedWoo = this.normalizeTitle(wooTitle);
-    const normalizedMl = this.normalizeTitle(mlTitle);
-    return normalizedWoo.length > 0 && normalizedWoo === normalizedMl;
-  }
-
-  private normalizeTitle(title?: string): string {
-    return (title ?? '')
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .toLowerCase();
-  }
 }
