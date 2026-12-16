@@ -113,7 +113,7 @@ describe('MercadoLibreAuthService', () => {
   describe('saveTokenToDb', () => {
     it('should save a new token to database', async () => {
       const tokenToSave = { ...mockToken };
-      const createdToken = { ...mockToken };
+      const createdToken: Partial<typeof mockToken> = { ...mockToken };
       delete createdToken.id;
 
       mockTokenRepository.create.mockReturnValue(createdToken);

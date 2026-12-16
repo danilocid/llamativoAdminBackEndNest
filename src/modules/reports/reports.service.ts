@@ -631,16 +631,24 @@ export class ReportsService {
       throw new BadRequestException('Los datos de reporte ya existen.');
     }
 
+    // Validar todos los tipos antes de guardar nada
+    const tipos = new Map<number, ReportDataType>();
+    for (const d of data.data) {
+      const tipo = await this.reportDataTypeRepository.findOne({
+        where: { id: d.id },
+      });
+      if (!tipo) {
+        throw new NotFoundException(`Tipo de dato ${d.id} no encontrado.`);
+      }
+      tipos.set(d.id, tipo);
+    }
+
     for (const d of data.data) {
       const reportData = new ReportData();
       reportData.mes = data.mes;
       reportData.año = data.año;
       reportData.dato = d.valor;
-      reportData.reportDataType = await this.reportDataTypeRepository.findOne({
-        where: {
-          id: d.id,
-        },
-      });
+      reportData.reportDataType = tipos.get(d.id) as ReportDataType;
       reportData.createdAt = new Date();
       await this.reportDataRepository.save(reportData);
     }

@@ -28,11 +28,13 @@ export class AuthService {
     if (!isPasswordValid) {
       throw new UnauthorizedException('Contraseña incorrecta.');
     }
-    delete user.password;
+    // El token lleva los datos del usuario, nunca la contraseña
+    const datosToken: Partial<typeof user> = { ...user };
+    delete datosToken.password;
     return {
       serverResponseCode: 200,
       serverResponseMessage: 'Login exitoso.',
-      data: this.jwtService.sign({ ...user }),
+      data: this.jwtService.sign(datosToken),
     };
   }
 }

@@ -156,8 +156,10 @@ export class MercadoLibreAuthService {
 
   async saveTokenToDb(token: MercadoLibreToken) {
     // Guardar el token en la base de datos
-    delete token.id;
-    const newToken = this.mercadoLibreTokenRepository.create(token);
+    // Siempre como fila nueva: sin el id del token anterior
+    const datos: Partial<MercadoLibreToken> = { ...token };
+    delete datos.id;
+    const newToken = this.mercadoLibreTokenRepository.create(datos);
     const saved = await this.mercadoLibreTokenRepository.save(newToken);
     await this.eliminarTokensAntiguos(saved?.id);
   }

@@ -1,4 +1,7 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { descontarStock } from 'src/common/utils/stock.util';
 import { Sales } from './entities/sales.entity';
@@ -105,6 +108,11 @@ export async function registrarVenta(
   const tipoMovimiento = await manager.findOne(ProductMovementType, {
     where: { tipo_movimiento: 'venta' },
   });
+  if (!tipoMovimiento) {
+    throw new InternalServerErrorException(
+      'Falta el tipo de movimiento "venta".',
+    );
+  }
 
   for (const linea of datos.lineas) {
     // Descontar stock de forma atómica: falla si no alcanza (también cuando

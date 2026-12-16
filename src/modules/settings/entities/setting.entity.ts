@@ -19,7 +19,7 @@ export class Setting {
   name: string;
 
   @Column({ type: 'text', nullable: true, default: null })
-  parameter: string;
+  parameter: string | null;
 
   @CreateDateColumn({ name: 'createdAt', default: () => 'CURRENT_TIMESTAMP' })
   createdAt: Date;

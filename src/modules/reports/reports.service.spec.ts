@@ -17,6 +17,11 @@ describe('ReportsService', () => {
     save: jest.fn(),
   };
 
+  const mockReportDataRepository = {
+    findOne: jest.fn(),
+    save: jest.fn(),
+  };
+
   beforeEach(async () => {
     jest.clearAllMocks();
 
@@ -29,7 +34,10 @@ describe('ReportsService', () => {
           provide: getRepositoryToken(ReportDataType),
           useValue: mockReportDataTypeRepository,
         },
-        { provide: getRepositoryToken(ReportData), useValue: {} },
+        {
+          provide: getRepositoryToken(ReportData),
+          useValue: mockReportDataRepository,
+        },
         { provide: GoogleLoggingService, useValue: { log: jest.fn() } },
       ],
     }).compile();
@@ -53,6 +61,45 @@ describe('ReportsService', () => {
         new NotFoundException('Tipo de dato de reporte no encontrado.'),
       );
       expect(mockReportDataTypeRepository.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('insertReportData', () => {
+    const datos = {
+      mes: 11,
+      año: 2026,
+      data: [
+        { id: 1, valor: 10 },
+        { id: 99, valor: 5 },
+      ],
+    };
+
+    it('no guarda nada si algún tipo de dato no existe', async () => {
+      mockReportDataRepository.findOne.mockResolvedValue(null);
+      mockReportDataTypeRepository.findOne.mockImplementation(
+        async ({ where }: { where: { id: number } }) =>
+          where.id === 1 ? { id: 1 } : null,
+      );
+
+      await expect(service.insertReportData(datos as any)).rejects.toThrow(
+        new NotFoundException('Tipo de dato 99 no encontrado.'),
+      );
+      expect(mockReportDataRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('guarda un dato por tipo con su tipo asociado', async () => {
+      mockReportDataRepository.findOne.mockResolvedValue(null);
+      mockReportDataTypeRepository.findOne.mockImplementation(
+        async ({ where }: { where: { id: number } }) => ({ id: where.id }),
+      );
+
+      const resultado = await service.insertReportData(datos as any);
+
+      expect(resultado.serverResponseCode).toBe(201);
+      expect(mockReportDataRepository.save).toHaveBeenCalledTimes(2);
+      expect(
+        mockReportDataRepository.save.mock.calls[1][0].reportDataType,
+      ).toEqual({ id: 99 });
     });
   });
 

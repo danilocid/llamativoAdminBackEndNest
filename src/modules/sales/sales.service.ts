@@ -54,7 +54,7 @@ export class SalesService {
     private readonly dataSource: DataSource,
   ) {}
   async getAllSales(t: GetSalesDto) {
-    const skippedItems = (t.page - 1) * 10;
+    const skippedItems = ((t.page ?? 1) - 1) * 10;
 
     // Create a query builder
     const queryBuilder = this.salesRepository.createQueryBuilder('ventas');

@@ -35,7 +35,7 @@ export class EntitiesService {
 
   //get all entities
   async getAllEntities(t: GetEntitiesDto): Promise<ResponseDto> {
-    const skippedItems = (t.page - 1) * 10;
+    const skippedItems = ((t.page ?? 1) - 1) * 10;
     const where = [];
     let order = {};
 

@@ -15,8 +15,8 @@ interface AtributoMl {
 /** Diferencia de stock, precio o enlace entre la base de datos y Mercado Libre */
 interface DiferenciaProductoMl {
   type: 'stock' | 'price' | 'link';
-  dbValue: number | string;
-  mlValue: number | string;
+  dbValue: number | string | null;
+  mlValue: number | string | null;
 }
 
 @Injectable()

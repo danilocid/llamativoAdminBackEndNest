@@ -17,5 +17,5 @@ export class UpdateProductDto extends CreateProductDto {
   @IsBoolean()
   readonly activo: boolean;
 
-  updatedAt: Date;
+  updatedAt?: Date;
 }

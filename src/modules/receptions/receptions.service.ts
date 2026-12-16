@@ -5,7 +5,11 @@ import { Between, DataSource, Repository } from 'typeorm';
 import { ReceptionDetails } from './entities/reception-details.entity';
 import { CreateReceptionDto } from './dto/create-reception.dto';
 import { Entities } from '../entities/entities/entities.entity';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import { DocumentType } from '../common/entities/document_type.entity';
 import { ProductMovementType } from '../products-movements/entities/product_movement_type.entity';
 import { Products } from '../products/entities/products.entity';
@@ -33,7 +37,7 @@ export class ReceptionsService {
   ) {}
   async getAllReceptions(t: PageDto) {
     //get all receptions
-    const skippedItems = (t.page - 1) * 10;
+    const skippedItems = ((t.page ?? 1) - 1) * 10;
     const param = t.param || '';
     const queryBuilder =
       this.receptionRepository.createQueryBuilder('reception');
@@ -130,6 +134,11 @@ export class ReceptionsService {
       const productMovementType = await manager.findOne(ProductMovementType, {
         where: { tipo_movimiento: 'recepcion' },
       });
+      if (!productMovementType) {
+        throw new InternalServerErrorException(
+          'Falta el tipo de movimiento "recepcion".',
+        );
+      }
       //save reception details
       for (const [index, product] of t.products.entries()) {
         const producto = products[index];

@@ -24,7 +24,7 @@ export class VentaMl {
   comprador_nombre: string;
 
   @Column({ type: 'varchar', name: 'comprador_email', nullable: true })
-  comprador_email: string;
+  comprador_email: string | null;
 
   @Column({ type: 'int', name: 'monto_total' })
   monto_total: number;
@@ -33,10 +33,10 @@ export class VentaMl {
   moneda: string;
 
   @Column({ type: 'int', name: 'costo_envio', nullable: true })
-  costo_envio: number;
+  costo_envio: number | null;
 
   @Column({ type: 'int', name: 'comision_ml', nullable: true })
-  comision_ml: number;
+  comision_ml: number | null;
 
   @Column({ type: 'datetime', name: 'fecha_venta_ml' })
   fecha_venta_ml: Date;
@@ -49,10 +49,10 @@ export class VentaMl {
   fecha_sync: Date;
 
   @Column({ type: 'int', name: 'venta_id', nullable: true })
-  venta_id: number;
+  venta_id: number | null;
 
   @Column({ type: 'varchar', length: 191, nullable: true })
-  observaciones: string;
+  observaciones: string | null;
 
   @OneToOne(() => Sales, (sale) => sale.venta_ml)
   @JoinColumn({ name: 'venta_id' })

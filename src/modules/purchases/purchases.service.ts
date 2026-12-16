@@ -346,6 +346,13 @@ export class PurchasesService {
           const tipoCompra = await this.purchaseTypeRepository.findOne({
             where: { tipo_compra: 'Recibido' },
           });
+          if (!tipoCompra) {
+            registrarFallo(
+              purchase,
+              'El tipo de compra "Recibido" no existe en el sistema',
+            );
+            break;
+          }
 
           const [day, monthStr, yearStr] = purchase['Fecha Docto'].split('/');
 
@@ -463,9 +470,13 @@ export class PurchasesService {
       throw new NotFoundException('Compra no encontrada.');
     }
 
-    purchase.tipo_compra = await this.purchaseTypeRepository.findOne({
+    const tipoCompra = await this.purchaseTypeRepository.findOne({
       where: { id: dto.TipoCompra },
     });
+    if (!tipoCompra) {
+      throw new NotFoundException('Tipo de compra no encontrado.');
+    }
+    purchase.tipo_compra = tipoCompra;
     purchase.observaciones = dto.Observaciones;
     // CostoTotal viene con IVA: neto = total / 1,19 (en pesos enteros) y el
     // IVA es la diferencia, para que neto + IVA sume exactamente el total

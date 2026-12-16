@@ -18,7 +18,7 @@ export class ProductsMovementsService {
     // Get all movements of a product
 
     // verify if the product exists
-    const productFind: Products = await this.productsRepository.findOne({
+    const productFind = await this.productsRepository.findOne({
       where: { id: productId },
     });
 

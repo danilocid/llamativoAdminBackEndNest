@@ -391,6 +391,8 @@ export class SincronizacionVentasMlService {
           const ventaMl = await this.ventaMlRepository.findOne({
             where: { id_envio_ml: shipmentIdStr },
           });
+          // Se acaba de guardar en esta corrida; si no está, no hay qué notificar
+          if (!ventaMl) continue;
 
           const compradorNombre =
             [order.buyer?.first_name, order.buyer?.last_name]
@@ -405,7 +407,7 @@ export class SincronizacionVentasMlService {
           let titulo: string;
           let descripcion: string;
 
-          if (ventaMl?.venta_id) {
+          if (ventaMl.venta_id) {
             titulo = 'Venta ML vinculada';
             descripcion = `Envío #${shipmentIdStr} - ${compradorNombre} - $${montoTotal.toLocaleString('es-CL')} - Venta #${ventaMl.venta_id} - ${estado}`;
           } else {
@@ -413,7 +415,7 @@ export class SincronizacionVentasMlService {
             descripcion = `Envío #${shipmentIdStr} - ${compradorNombre} - $${montoTotal.toLocaleString('es-CL')} - Sin asociar - ${estado}`;
           }
 
-          const url = ventaMl?.venta_id
+          const url = ventaMl.venta_id
             ? `/ventas/ver/${ventaMl.venta_id}`
             : `/mercado-libre/ventas-ml/ver/${ventaMl.id}`;
 

@@ -7,6 +7,19 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.33] - 2026-12-16
+
+### Changed
+- TypeScript con `strictNullChecks`. `strictPropertyInitialization` queda apagado porque entidades y DTOs los llenan TypeORM y el ValidationPipe.
+- Las columnas que aceptan NULL quedan tipadas como `T | null` en las entidades (`articulos`, `ventas`, `ventas_ml`, `notifications`, `settings`). `notifications.readedAt` declara `type: 'datetime'`, el mismo tipo que ya usaba.
+
+### Fixed
+- Si falta en la base el tipo de movimiento `venta` o `recepcion`, la API responde 500 con el motivo en vez de guardar movimientos sin tipo.
+- Editar una compra con un tipo de compra inexistente responde 404 (antes dejaba el tipo vacío). En el RCV, si falta el tipo "Recibido", el registro queda como fallido.
+- La carga de datos de reporte valida todos los tipos antes de guardar (antes un tipo inválido podía dejar la carga a medias).
+- La notificación de ventas de ML ya no falla si una orden no tiene su registro guardado.
+- Si falta `JWT_SECRET`, la app avisa con un error claro al arrancar.
+
 ## [2.0.32] - 2026-12-16
 
 ### Fixed

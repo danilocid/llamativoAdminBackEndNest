@@ -203,6 +203,16 @@ describe('PurchasesService', () => {
       );
     });
 
+    it('lanza NotFoundException (404) y no guarda si el tipo de compra no existe', async () => {
+      mockPurchaseRepository.findOne.mockResolvedValue({ ...mockPurchase });
+      mockPurchaseTypeRepository.findOne.mockResolvedValue(null);
+
+      await expect(service.editPurchase(1, updateDto)).rejects.toThrow(
+        new NotFoundException('Tipo de compra no encontrado.'),
+      );
+      expect(purchaseRepository.save).not.toHaveBeenCalled();
+    });
+
     it('should update and return the purchase', async () => {
       mockPurchaseRepository.findOne.mockResolvedValue({ ...mockPurchase });
       mockPurchaseTypeRepository.findOne.mockResolvedValue(mockPurchaseType);

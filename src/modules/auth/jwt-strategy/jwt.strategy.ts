@@ -2,13 +2,22 @@ import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 
+/** Secreto con que se firman los JWT; sin él no se puede validar ninguno */
+const secretoJwt = (): string => {
+  const secreto = process.env.JWT_SECRET;
+  if (!secreto) {
+    throw new Error('Falta la variable de entorno JWT_SECRET.');
+  }
+  return secreto;
+};
+
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor() {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: process.env.JWT_SECRET,
+      secretOrKey: secretoJwt(),
     });
   }
 

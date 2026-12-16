@@ -10,11 +10,12 @@ export class CreateProductDto {
   readonly cod_interno: string;
 
   @ApiProperty({
-    description: 'Codigo de barras',
+    description: 'Codigo de barras (si viene vacío se genera uno)',
     example: '123456',
+    required: false,
   })
   @IsOptional()
-  readonly cod_barras: string;
+  readonly cod_barras?: string;
 
   @ApiProperty({
     description: 'Descripcion',
@@ -68,23 +69,32 @@ export class CreateProductDto {
   @ApiProperty({
     description: 'Enlace de Mercado Libre',
     example: 'https://www.mercadolibre.com',
+    type: String,
+    required: false,
+    nullable: true,
   })
   @IsOptional()
-  enlace_ml: string;
+  enlace_ml?: string | null;
 
   @ApiProperty({
     description: 'Id de Mercado Libre',
     example: '123456',
+    type: String,
+    required: false,
+    nullable: true,
   })
   @IsOptional()
-  id_ml: string;
+  id_ml?: string | null;
 
   @ApiProperty({
     description: 'Id de variante de Mercado Libre',
     example: '123456',
+    type: String,
+    required: false,
+    nullable: true,
   })
   @IsOptional()
-  id_variante_ml: string;
+  id_variante_ml?: string | null;
 
   @ApiProperty({
     description: 'Publicado en PrestaShop',
@@ -96,16 +106,22 @@ export class CreateProductDto {
   @ApiProperty({
     description: 'Id de PrestaShop',
     example: '123456',
+    type: String,
+    required: false,
+    nullable: true,
   })
   @IsOptional()
-  id_ps: string;
+  id_ps?: string | null;
 
   @ApiProperty({
     description: 'Enlace de PrestaShop',
     example: 'https://www.prestashop.com',
+    type: String,
+    required: false,
+    nullable: true,
   })
   @IsOptional()
-  enlace_ps: string;
+  enlace_ps?: string | null;
 
   @ApiProperty({
     description: 'Producto deprecado',

@@ -62,7 +62,7 @@ export class Sales {
   usuario: number;
 
   @Column({ type: 'int', name: 'venta_ml_id', nullable: true })
-  venta_ml_id: number;
+  venta_ml_id: number | null;
 
   @OneToMany(() => SalesExtraCostDetails, (extraCost) => extraCost.venta)
   sales_extra_cost_details: SalesExtraCostDetails[];

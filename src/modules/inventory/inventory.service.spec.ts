@@ -581,7 +581,7 @@ describe('InventoryService', () => {
         articulos,
       }) as any;
 
-    const prepararGuardado = (product: Products) => {
+    const prepararGuardado = (product: Products | null) => {
       mockProductMovementTypeRepository.findOne.mockResolvedValue(
         mockMovementType,
       );

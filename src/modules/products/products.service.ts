@@ -52,7 +52,7 @@ export class ProductsService {
   ) {}
 
   async getAllProducts(t: GetProductsDto): Promise<ResponseDto> {
-    const skippedItems = (t.page - 1) * 10;
+    const skippedItems = ((t.page ?? 1) - 1) * 10;
     const stockt = t.stock === 'true';
     const active = t.active === 'true';
     const includeDeprecated = t.includeDeprecated === 'true';
@@ -511,7 +511,7 @@ export class ProductsService {
    */
   private async existsProductByCodeOrBar(
     cod_interno: string,
-    cod_barras: string,
+    cod_barras: string | undefined,
     excludeId?: number,
   ): Promise<boolean> {
     const where: any[] = [];

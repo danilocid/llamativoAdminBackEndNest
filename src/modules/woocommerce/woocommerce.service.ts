@@ -233,7 +233,8 @@ export class WoocommerceService {
           // Modo solo lectura: no se escribe nada en la tienda, solo se
           // reporta la comparacion. La revision y actualizacion de stock
           // quedan reservadas para el job.
-          if (opciones.soloLectura === true) {
+          const db = p.sync._dbRef;
+          if (opciones.soloLectura === true || !db) {
             delete p.sync._dbRef;
             return;
           }
@@ -243,7 +244,7 @@ export class WoocommerceService {
           }
           if (p.sync.stock_match === false) {
             body.manage_stock = true;
-            body.stock_quantity = p.sync._dbRef.stock;
+            body.stock_quantity = db.stock;
           }
           this.logger.log(
             `Actualizando producto id=${p.id} SKU=${p.sku} | cambios: ${JSON.stringify(body)}`,
@@ -255,9 +256,7 @@ export class WoocommerceService {
               preciosActualizados.push(`${p.name} (SKU ${p.sku})`);
             }
             if (p.sync.stock_match === false) {
-              stocksActualizados.push(
-                `${p.name} (SKU ${p.sku}): ${p.sync._dbRef.stock}`,
-              );
+              stocksActualizados.push(`${p.name} (SKU ${p.sku}): ${db.stock}`);
             }
             p.sync.updated = true;
           } catch (err: any) {

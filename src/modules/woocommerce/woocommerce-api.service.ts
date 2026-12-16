@@ -28,9 +28,10 @@ export class WoocommerceApiService {
     private readonly httpService: HttpService,
     configService: ConfigService,
   ) {
-    this.baseUrl = configService.get<string>('WOO_BASE_URL');
-    this.consumerKey = configService.get<string>('WOO_CONSUMER_KEY');
-    this.consumerSecret = configService.get<string>('WOO_CONSUMER_SECRET');
+    this.baseUrl = configService.get<string>('WOO_BASE_URL') ?? '';
+    this.consumerKey = configService.get<string>('WOO_CONSUMER_KEY') ?? '';
+    this.consumerSecret =
+      configService.get<string>('WOO_CONSUMER_SECRET') ?? '';
   }
 
   /** GET `/wp-json/wc/v3/{ruta}` con los parámetros indicados */

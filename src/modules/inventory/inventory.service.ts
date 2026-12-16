@@ -68,7 +68,7 @@ export class InventoryService {
   }
 
   async getAllInventory(t: GetInventoryDto) {
-    const skippedItems = (t.page - 1) * 10;
+    const skippedItems = ((t.page ?? 1) - 1) * 10;
 
     // Create a query builder
     const queryBuilder =
@@ -162,6 +162,9 @@ export class InventoryService {
       // movimiento y los totales registran lo que de verdad cambió.
       const lineas = t.articulos.map((detail) => {
         const product = productos.get(detail.id);
+        if (!product) {
+          throw new NotFoundException(`Producto ${detail.id} no encontrado.`);
+        }
         const disponible = product.stock + detail.entradas;
         const salidas = Math.min(detail.salidas, disponible);
         // Un mismo producto puede venir en más de una línea

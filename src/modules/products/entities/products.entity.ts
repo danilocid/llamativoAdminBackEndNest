@@ -56,19 +56,19 @@ export class Products {
   publicado: boolean;
 
   @Column({ type: 'varchar', length: 120, nullable: true, default: null })
-  enlace_ml: string;
+  enlace_ml: string | null;
   @Column({ type: 'varchar', length: 120, nullable: true, default: null })
-  id_ml: string;
+  id_ml: string | null;
 
   @Column({ type: 'varchar', length: 120, nullable: true, default: null })
-  id_variante_ml: string;
+  id_variante_ml: string | null;
 
   @Column({ type: 'boolean', default: false })
   publicado_ps: boolean;
 
   @Column({ type: 'varchar', length: 120, nullable: true, default: null })
-  id_ps: string;
+  id_ps: string | null;
 
   @Column({ type: 'varchar', length: 120, nullable: true, default: null })
-  enlace_ps: string;
+  enlace_ps: string | null;
 }
