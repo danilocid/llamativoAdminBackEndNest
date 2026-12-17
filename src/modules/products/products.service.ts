@@ -1,7 +1,7 @@
 import { InjectRepository } from '@nestjs/typeorm';
 import { resolverOrden } from 'src/common/utils/orden.util';
 import { Products } from './entities/products.entity';
-import { Repository, Brackets, In, Not } from 'typeorm';
+import { Repository, Brackets, FindOptionsWhere, In, Not } from 'typeorm';
 import { GetProductsDto } from './dto/get.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
@@ -51,7 +51,9 @@ export class ProductsService {
     private readonly googleLoggingService: GoogleLoggingService,
   ) {}
 
-  async getAllProducts(t: GetProductsDto): Promise<ResponseDto> {
+  async getAllProducts(
+    t: GetProductsDto,
+  ): Promise<ResponseDto<{ products: Products[]; count: number }>> {
     const skippedItems = ((t.page ?? 1) - 1) * 10;
     const stockt = t.stock === 'true';
     const active = t.active === 'true';
@@ -514,7 +516,7 @@ export class ProductsService {
     cod_barras: string | undefined,
     excludeId?: number,
   ): Promise<boolean> {
-    const where: any[] = [];
+    const where: FindOptionsWhere<Products>[] = [];
     if (cod_interno) where.push({ cod_interno });
     if (cod_barras) where.push({ cod_barras });
     if (where.length === 0) return false;
@@ -597,7 +599,15 @@ export class ProductsService {
   }
 
   // get inventory resume
-  async getInventoryResume(): Promise<ResponseDto> {
+  async getInventoryResume(): Promise<
+    ResponseDto<{
+      totalUnits: number;
+      totalCost: number;
+      totalSale: number;
+      totalProfit: number;
+      boleta: Awaited<ReturnType<ProductsService['proyectarLlegadaBoleta']>>;
+    }>
+  > {
     let totalUnits = 0;
     let totalCost = 0;
     let totalSale = 0;

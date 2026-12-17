@@ -19,6 +19,12 @@ import {
 import { Products } from '../products/entities/products.entity';
 import { MercadoLibreAuthService } from '../mercado-libre/mercado-libre-auth.service';
 import { Notification } from '../notifications/entities/notification.entity';
+import {
+  mensajeDeError,
+  respuestaHttpDeError,
+} from 'src/common/utils/errores.util';
+import { PublicacionMl } from '../mercado-libre/mercado-libre.types';
+import { ProductoWoo } from './woocommerce.types';
 
 /** Comparación de un producto de WooCommerce con la base de datos y con Mercado Libre */
 export interface SincronizacionProductoWoo {
@@ -36,7 +42,7 @@ export interface SincronizacionProductoWoo {
   db_price?: number;
   /** null cuando WooCommerce no gestiona el stock del producto */
   stock_match?: boolean | null;
-  woo_stock?: number | string;
+  woo_stock?: number | string | null;
   db_stock?: number;
   permalink?: string;
   /** Resultado de la actualización en WooCommerce, si hubo que corregirlo */
@@ -74,14 +80,14 @@ export class WoocommerceService {
       `Consultando productos WooCommerce | page=${t.page} per_page=${t.per_page} status=${t.status ?? 'any'} search=${t.search ?? ''}`,
     );
     try {
-      const response = await this.wooApi.get('products', {
+      const response = await this.wooApi.get<ProductoWoo[]>('products', {
         page: t.page,
         per_page: t.per_page,
         ...(t.search && { search: t.search }),
         ...(t.status && { status: t.status }),
       });
 
-      const wooProducts = (response.data as any[]).map((p) => ({
+      const wooProducts = response.data.map((p) => ({
         id: p.id,
         name: p.name,
         slug: p.slug,
@@ -134,7 +140,7 @@ export class WoocommerceService {
         dbMap.set(p.cod_barras.trim(), p);
       }
 
-      const mlProductsBySku = new Map<string, any | null>();
+      const mlProductsBySku = new Map<string, PublicacionMl | null>();
       const getMlProductBySku = async (sku?: string) => {
         const cleanSku = sku?.trim();
         if (!cleanSku) return null;
@@ -238,7 +244,7 @@ export class WoocommerceService {
             delete p.sync._dbRef;
             return;
           }
-          const body: Record<string, any> = {};
+          const body: Record<string, unknown> = {};
           if (!p.sync.price_match) {
             body.regular_price = String(p.sync.db_price);
           }
@@ -259,11 +265,10 @@ export class WoocommerceService {
               stocksActualizados.push(`${p.name} (SKU ${p.sku}): ${db.stock}`);
             }
             p.sync.updated = true;
-          } catch (err: any) {
-            const status = err?.response?.status;
-            const responseBody = err?.response?.data;
+          } catch (err: unknown) {
+            const respuesta = respuestaHttpDeError(err);
             this.logger.error(
-              `Error actualizando producto id=${p.id} | status=${status} | body=${JSON.stringify(responseBody)} | message=${err instanceof Error ? err.message : String(err)}`,
+              `Error actualizando producto id=${p.id} | status=${respuesta?.status} | body=${JSON.stringify(respuesta?.data)} | message=${mensajeDeError(err)}`,
             );
             p.sync.updated = false;
           }
@@ -303,20 +308,20 @@ export class WoocommerceService {
   /**
    * Descarga todos los productos de WooCommerce paginando el catálogo completo.
    */
-  private async descargarProductosWooCommerce(): Promise<any[]> {
+  private async descargarProductosWooCommerce(): Promise<ProductoWoo[]> {
     const perPage = 100;
-    const wooProducts: any[] = [];
+    const wooProducts: ProductoWoo[] = [];
     let page = 1;
     let totalPages = 1;
 
     do {
-      const response = await this.wooApi.get('products', {
+      const response = await this.wooApi.get<ProductoWoo[]>('products', {
         page,
         per_page: perPage,
         status: 'any',
       });
 
-      wooProducts.push(...((response.data as any[]) ?? []));
+      wooProducts.push(...(response.data ?? []));
       totalPages = Number(response.headers?.['x-wp-totalpages'] ?? 1) || 1;
       page += 1;
     } while (page <= totalPages);
@@ -364,8 +369,8 @@ export class WoocommerceService {
 
     // El producto de WooCommerce puede venir identificado por id_ps o por SKU
     // (cod_interno o cod_barras), así que se indexa por ambas claves
-    const wooPorId = new Map<string, any>();
-    const wooPorSku = new Map<string, any>();
+    const wooPorId = new Map<string, ProductoWoo>();
+    const wooPorSku = new Map<string, ProductoWoo>();
     for (const woo of wooProducts) {
       if (woo.id !== undefined && woo.id !== null) {
         wooPorId.set(String(woo.id), woo);
@@ -374,7 +379,7 @@ export class WoocommerceService {
       if (sku) wooPorSku.set(sku, woo);
     }
 
-    const buscarPorSku = (sku?: string): any => {
+    const buscarPorSku = (sku?: string): ProductoWoo | null => {
       const limpio = sku?.trim();
       return limpio ? (wooPorSku.get(limpio) ?? null) : null;
     };
@@ -480,11 +485,13 @@ export class WoocommerceService {
     return resumen;
   }
 
-  private async findMercadoLibreProductBySku(sku: string) {
+  private async findMercadoLibreProductBySku(
+    sku: string,
+  ): Promise<PublicacionMl | null> {
     try {
       const token = await this.mercadoLibreAuthService.getAuthToken();
       const response = await firstValueFrom(
-        this.httpService.get(
+        this.httpService.get<{ results?: string[] }>(
           `https://api.mercadolibre.com/users/${this.mlSellerId}/items/search`,
           {
             params: {
@@ -515,13 +522,16 @@ export class WoocommerceService {
       }
 
       const detailResponse = await firstValueFrom(
-        this.httpService.get(`https://api.mercadolibre.com/items/${itemId}`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
+        this.httpService.get<PublicacionMl>(
+          `https://api.mercadolibre.com/items/${itemId}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
+            validateStatus: () => true,
           },
-          validateStatus: () => true,
-        }),
+        ),
       );
 
       if (detailResponse.status >= 400) {

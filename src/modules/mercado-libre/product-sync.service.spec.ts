@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ProductSyncService } from './product-sync.service';
+import { PublicacionMl, RespuestaMl, VariacionMl } from './mercado-libre.types';
 import { Products } from '../products/entities/products.entity';
 import { Notification } from '../notifications/entities/notification.entity';
 import { GoogleLoggingService } from 'src/common/services/google-logging.service';
@@ -82,18 +83,16 @@ describe('ProductSyncService', () => {
   // validateAndSyncProduct
   // ---------------------------------------------------------------------------
   describe('validateAndSyncProduct', () => {
-    const productDetails = {
-      data: {
-        id: 'MLC3745949028',
-        permalink:
-          'https://articulo.mercadolibre.cl/MLC-3745949028-delantal-_JM',
-        attributes: [
-          { id: 'BRAND', value_name: 'Wiltex' },
-          { id: 'SELLER_SKU', value_name: '50211' },
-          { id: 'SIZE', value_name: 'XXL' },
-        ],
-      },
-    };
+    const publicacion = {
+      id: 'MLC3745949028',
+      permalink: 'https://articulo.mercadolibre.cl/MLC-3745949028-delantal-_JM',
+      attributes: [
+        { id: 'BRAND', value_name: 'Wiltex' },
+        { id: 'SELLER_SKU', value_name: '50211' },
+        { id: 'SIZE', value_name: 'XXL' },
+      ],
+    } as unknown as PublicacionMl;
+    const productDetails: RespuestaMl<PublicacionMl> = { data: publicacion };
 
     const variation = {
       id: 'VAR001',
@@ -101,7 +100,7 @@ describe('ProductSyncService', () => {
         { id: 'COLOR', value_name: 'verde botella' },
         { id: 'SELLER_SKU', value_name: '50211' },
       ],
-    };
+    } as unknown as VariacionMl;
 
     describe('cuando el producto existe en la base de datos', () => {
       it('retorna el producto directamente si es variante', async () => {
@@ -130,7 +129,7 @@ describe('ProductSyncService', () => {
 
         expect(result).toEqual(mockProduct);
         expect(productsRepository.findOne).toHaveBeenCalledWith({
-          where: { id_ml: productDetails.data.id },
+          where: { id_ml: publicacion.id },
         });
       });
     });
@@ -141,8 +140,8 @@ describe('ProductSyncService', () => {
           const savedProduct = {
             ...mockProduct,
             id_variante_ml: variation.id,
-            id_ml: productDetails.data.id,
-            enlace_ml: productDetails.data.permalink,
+            id_ml: publicacion.id,
+            enlace_ml: publicacion.permalink,
             publicado: true,
           };
 
@@ -159,8 +158,8 @@ describe('ProductSyncService', () => {
 
           expect(result).toMatchObject({
             id_variante_ml: variation.id,
-            id_ml: productDetails.data.id,
-            enlace_ml: productDetails.data.permalink,
+            id_ml: publicacion.id,
+            enlace_ml: publicacion.permalink,
             publicado: true,
           });
           expect(productsRepository.update).toHaveBeenCalledTimes(1);
@@ -187,7 +186,7 @@ describe('ProductSyncService', () => {
 
           const result = await service.validateAndSyncProduct(
             productDetails,
-            { id: 'VAR001' }, // sin attributes
+            { id: 'VAR001' } as VariacionMl, // sin attributes
             true,
           );
 
@@ -201,7 +200,7 @@ describe('ProductSyncService', () => {
           const variationSinSku = {
             id: 'VAR001',
             attributes: [{ id: 'COLOR', value_name: 'verde botella' }],
-          };
+          } as unknown as VariacionMl;
 
           const result = await service.validateAndSyncProduct(
             productDetails,
@@ -214,7 +213,7 @@ describe('ProductSyncService', () => {
         });
       });
 
-      describe('caso no variante - busqueda por SKU en productDetails.data.attributes', () => {
+      describe('caso no variante - busqueda por SKU en publicacion.attributes', () => {
         it('actualiza y retorna el producto encontrado por SKU en los atributos del producto', async () => {
           const freshProduct = { ...mockProduct };
 
@@ -232,8 +231,8 @@ describe('ProductSyncService', () => {
           );
 
           expect(result).toMatchObject({
-            id_ml: productDetails.data.id,
-            enlace_ml: productDetails.data.permalink,
+            id_ml: publicacion.id,
+            enlace_ml: publicacion.permalink,
             publicado: true,
           });
           expect(productsRepository.update).toHaveBeenCalledTimes(1);
@@ -262,8 +261,8 @@ describe('ProductSyncService', () => {
           expect(id).toBe(mockProduct.id);
           // El servicio no toca id_variante_ml en el flujo no-variante
           expect(savedArg).not.toHaveProperty('id_variante_ml');
-          expect(savedArg.id_ml).toBe(productDetails.data.id);
-          expect(savedArg.enlace_ml).toBe(productDetails.data.permalink);
+          expect(savedArg.id_ml).toBe(publicacion.id);
+          expect(savedArg.enlace_ml).toBe(publicacion.permalink);
           expect(savedArg.publicado).toBe(true);
         });
 
@@ -290,7 +289,7 @@ describe('ProductSyncService', () => {
               id: 'MLC3745949028',
               permalink: 'https://articulo.mercadolibre.cl/MLC-3745949028-_JM',
             },
-          };
+          } as unknown as RespuestaMl<PublicacionMl>;
 
           const result = await service.validateAndSyncProduct(
             productDetailsSinAtributos,
@@ -314,7 +313,7 @@ describe('ProductSyncService', () => {
                 { id: 'SIZE', value_name: 'XXL' },
               ],
             },
-          };
+          } as unknown as RespuestaMl<PublicacionMl>;
 
           const result = await service.validateAndSyncProduct(
             productDetailsSinSku,

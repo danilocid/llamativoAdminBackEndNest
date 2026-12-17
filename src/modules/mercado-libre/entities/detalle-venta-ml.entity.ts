@@ -6,6 +6,7 @@ import {
   JoinColumn,
 } from 'typeorm';
 import { VentaMl } from './venta-ml.entity';
+import { ProductoVentaMl } from '../mercado-libre.types';
 
 @Entity('detalles_ventas_ml')
 export class DetalleVentaMl {
@@ -19,7 +20,7 @@ export class DetalleVentaMl {
   venta_ml_id: number;
 
   @Column({ type: 'json' })
-  productos: any;
+  productos: ProductoVentaMl[];
 
   @Column({ type: 'int', name: 'monto_orden' })
   monto_orden: number;

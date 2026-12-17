@@ -5,6 +5,7 @@ import { ValidationPipe, Logger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { DataSource } from 'typeorm';
 import { version } from '../package.json';
+import { mensajeDeError } from './common/utils/errores.util';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -18,9 +19,9 @@ async function bootstrap() {
     const ds = app.get(DataSource);
     await ds.runMigrations();
     Logger.log('Migraciones ejecutadas correctamente', 'Bootstrap');
-  } catch (error: any) {
+  } catch (error: unknown) {
     Logger.error(
-      'Error al ejecutar migraciones: ' + error.message,
+      'Error al ejecutar migraciones: ' + mensajeDeError(error),
       'Bootstrap',
     );
   }

@@ -19,6 +19,7 @@ import {
 import { ImportRcvDto } from './dto/import-rcv.dto';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TelegramService } from '../settings/telegram.service';
+import { codigoDeError, mensajeDeError } from 'src/common/utils/errores.util';
 
 /** Registro del RCV que no se pudo guardar como compra */
 export interface CompraRcvFallida {
@@ -389,11 +390,11 @@ export class PurchasesService {
           purchasesCount++;
           this.logger.log(`Compra guardada: ${folio}`);
           break;
-        } catch (error) {
-          const err = error as any;
+        } catch (error: unknown) {
+          const codigo = codigoDeError(error);
           if (
-            (err.code === 'ECONNRESET' ||
-              err.code === 'PROTOCOL_CONNECTION_LOST') &&
+            (codigo === 'ECONNRESET' ||
+              codigo === 'PROTOCOL_CONNECTION_LOST') &&
             attempt < MAX_RETRIES
           ) {
             this.logger.warn(
@@ -402,8 +403,9 @@ export class PurchasesService {
             await new Promise((r) => setTimeout(r, 2000 * attempt));
             continue;
           }
-          this.logger.error(`Error guardando compra ${folio}: ${err.message}`);
-          registrarFallo(purchase, err.message || 'Error desconocido');
+          const mensaje = mensajeDeError(error);
+          this.logger.error(`Error guardando compra ${folio}: ${mensaje}`);
+          registrarFallo(purchase, mensaje || 'Error desconocido');
           break;
         }
       }
@@ -717,7 +719,7 @@ export class PurchasesService {
 
       await this.googleLoggingService.log(
         'Error inesperado al crear compra',
-        { error: (error as any).message, dto },
+        { error: mensajeDeError(error), dto },
         'ERROR',
         'createPurchase',
         'purchases',

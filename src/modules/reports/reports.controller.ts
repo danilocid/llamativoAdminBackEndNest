@@ -41,8 +41,11 @@ export class ReportsController {
     description: 'Año',
     example: 2021,
   })
-  async getMonthlySales(@Param() t: any) {
-    return await this.reportsService.getMonthlySales(t.month, t.year);
+  async getMonthlySales(@Param() t: { month: string; year: string }) {
+    return await this.reportsService.getMonthlySales(
+      Number(t.month),
+      Number(t.year),
+    );
   }
 
   // get report data types
@@ -54,8 +57,11 @@ export class ReportsController {
     description: 'Estado activo',
     example: 1,
   })
-  async getReportDataTypes(@Query() t: any) {
-    return await this.reportsService.getReportDataTypes(t.activo);
+  async getReportDataTypes(@Query() t: { activo?: string }) {
+    // El front envía activo=1 para pedir solo los activos
+    return await this.reportsService.getReportDataTypes(
+      t.activo === '1' || t.activo === 'true',
+    );
   }
 
   //create report data type
@@ -77,8 +83,11 @@ export class ReportsController {
     description: 'Id del tipo de dato de reporte',
     example: 1,
   })
-  async updateReportDataType(@Param() t: any, @Body() body: ReportDataTypeDto) {
-    return await this.reportsService.updateReportDataType(t.id, body);
+  async updateReportDataType(
+    @Param() t: { id: string },
+    @Body() body: ReportDataTypeDto,
+  ) {
+    return await this.reportsService.updateReportDataType(Number(t.id), body);
   }
 
   @Get('data/:month/:year')
@@ -94,8 +103,11 @@ export class ReportsController {
     description: 'Año',
     example: 2021,
   })
-  async getReportData(@Param() t: any) {
-    return await this.reportsService.getReportData(t.month, t.year);
+  async getReportData(@Param() t: { month: string; year: string }) {
+    return await this.reportsService.getReportData(
+      Number(t.month),
+      Number(t.year),
+    );
   }
 
   @Post('data')

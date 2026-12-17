@@ -719,7 +719,7 @@ describe('ProductsService', () => {
 
       const esperada = Date.now() + 6580 * 86400000;
       expect(
-        Math.abs(new Date(boleta.estimatedDate).getTime() - esperada),
+        Math.abs(new Date(boleta.estimatedDate!).getTime() - esperada),
       ).toBeLessThan(1000);
     });
 

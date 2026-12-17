@@ -32,7 +32,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
       status = exception.getStatus();
       const cuerpo = exception.getResponse();
       const mensaje =
-        typeof cuerpo === 'string' ? cuerpo : (cuerpo as any)?.message;
+        typeof cuerpo === 'string'
+          ? cuerpo
+          : (cuerpo as { message?: string | string[] })?.message;
       // La ValidationPipe devuelve un arreglo de mensajes: se informa el primero
       message =
         (Array.isArray(mensaje) ? mensaje[0] : mensaje) ||

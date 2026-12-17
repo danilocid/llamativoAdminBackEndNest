@@ -20,10 +20,13 @@ const ERRORES_FATALES = [
 ];
 
 /** ¿Vale la pena reintentar este error de conexión? */
-const errorEsReintenable = (error: any): boolean => {
-  const detalle = [error?.code, error?.errno, error?.message]
-    .filter(Boolean)
-    .join(' ');
+const errorEsReintenable = (error: unknown): boolean => {
+  const e = (error ?? {}) as {
+    code?: string;
+    errno?: number;
+    message?: string;
+  };
+  const detalle = [e.code, e.errno, e.message].filter(Boolean).join(' ');
   return !ERRORES_FATALES.some((codigo) => detalle.includes(codigo));
 };
 

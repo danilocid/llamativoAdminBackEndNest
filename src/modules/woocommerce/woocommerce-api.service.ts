@@ -3,6 +3,7 @@ import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { AxiosResponse } from 'axios';
 import { firstValueFrom } from 'rxjs';
+import { respuestaHttpDeError } from 'src/common/utils/errores.util';
 
 /**
  * Cliente HTTP de la API REST de WooCommerce (`/wp-json/wc/v3`): arma la URL,
@@ -35,7 +36,7 @@ export class WoocommerceApiService {
   }
 
   /** GET `/wp-json/wc/v3/{ruta}` con los parámetros indicados */
-  get<T = any>(
+  get<T = unknown>(
     ruta: string,
     params: Record<string, unknown> = {},
   ): Promise<AxiosResponse<T>> {
@@ -47,7 +48,7 @@ export class WoocommerceApiService {
   }
 
   /** POST `/wp-json/wc/v3/{ruta}` (crear) */
-  post<T = any>(ruta: string, body: unknown): Promise<AxiosResponse<T>> {
+  post<T = unknown>(ruta: string, body: unknown): Promise<AxiosResponse<T>> {
     return this.llamar(() =>
       firstValueFrom(
         this.httpService.post<T>(this.url(ruta), body, this.autenticacion()),
@@ -59,7 +60,10 @@ export class WoocommerceApiService {
    * Actualiza un recurso. Va como POST con `X-HTTP-Method-Override: PUT`
    * porque algunos hostings bloquean el método PUT.
    */
-  actualizar<T = any>(ruta: string, body: unknown): Promise<AxiosResponse<T>> {
+  actualizar<T = unknown>(
+    ruta: string,
+    body: unknown,
+  ): Promise<AxiosResponse<T>> {
     return this.llamar(() =>
       firstValueFrom(
         this.httpService.post<T>(this.url(ruta), body, {
@@ -99,8 +103,11 @@ export class WoocommerceApiService {
   private async llamar<T>(peticion: () => Promise<T>): Promise<T> {
     try {
       return await peticion();
-    } catch (error: any) {
-      if (this.modoAuth === 'basic' && error?.response?.status === 401) {
+    } catch (error: unknown) {
+      if (
+        this.modoAuth === 'basic' &&
+        respuestaHttpDeError(error)?.status === 401
+      ) {
         this.modoAuth = 'query';
         this.logger.warn(
           'WooCommerce rechazó la autenticación Basic (el servidor puede estar descartando el header Authorization); se usan las claves en el query string',

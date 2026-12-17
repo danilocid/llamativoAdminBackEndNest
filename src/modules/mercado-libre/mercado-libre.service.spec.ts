@@ -9,6 +9,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { MercadoLibreService } from './mercado-libre.service';
+import { PublicacionMl } from './mercado-libre.types';
 import { VentasMlService } from './ventas-ml.service';
 import { SincronizacionVentasMlService } from './sincronizacion-ventas-ml.service';
 import { MercadoLibreAuthService } from './mercado-libre-auth.service';
@@ -347,8 +348,8 @@ describe('MercadoLibreService', () => {
         expect.stringContaining('limit=100&offset=100'),
         expect.stringContaining('limit=100&offset=200'),
       ]);
-      expect(result.data.results).toHaveLength(230);
-      expect(result.data.listadoCompleto).toBe(true);
+      expect(result.data?.results).toHaveLength(230);
+      expect(result.data?.listadoCompleto).toBe(true);
     });
 
     it('corta con error si falla una página intermedia', async () => {
@@ -383,7 +384,7 @@ describe('MercadoLibreService', () => {
       const result = await service.getProductListFromML();
 
       expect(httpService.get).toHaveBeenCalledTimes(10);
-      expect(result.data.listadoCompleto).toBe(false);
+      expect(result.data?.listadoCompleto).toBe(false);
     });
 
     it('should handle API errors gracefully', async () => {
@@ -506,7 +507,7 @@ describe('MercadoLibreService', () => {
         mockProduct,
         expect.any(Object),
       );
-      expect(result.data.details).toHaveLength(1);
+      expect(result.data?.details).toHaveLength(1);
     });
 
     it('should process products with variations', async () => {
@@ -619,8 +620,8 @@ describe('MercadoLibreService', () => {
       expect(productSyncService.validateAndSyncProduct).toHaveBeenCalledTimes(
         1,
       );
-      expect(result.data.details).toHaveLength(1);
-      expect(result.data.publicacionesConError).toEqual([
+      expect(result.data?.details).toHaveLength(1);
+      expect(result.data?.publicacionesConError).toEqual([
         { id: 'MLB123', error: expect.stringContaining('Processing error') },
       ]);
       expect(googleLoggingService.log).toHaveBeenCalledWith(
@@ -643,6 +644,38 @@ describe('MercadoLibreService', () => {
       ).toHaveBeenCalledWith(['MLB123', 'MLB456'], { MLB456: [] });
     });
 
+    it('pasa los ids de variante como texto, igual que en la base (ML los entrega como número)', async () => {
+      const mockProductList = { status: 200, data: { results: ['MLC1'] } };
+      const detalle = {
+        status: 200,
+        data: {
+          id: 'MLC1',
+          title: 'Polera',
+          variations: [
+            { id: 174934329486, price: 1000, available_quantity: 2 },
+            { id: 174934329487, price: 1000, available_quantity: 0 },
+          ],
+        },
+      };
+
+      mockAuthService.getAuthToken.mockResolvedValue('mock-token');
+      mockHttpService.get
+        .mockReturnValueOnce(of(mockProductList))
+        .mockReturnValueOnce(of(detalle));
+      mockProductSyncService.validateAndSyncProduct.mockResolvedValue({
+        id: 1,
+      });
+      mockProductSyncService.validateStockAndPrice.mockResolvedValue(undefined);
+
+      await service.listProducts();
+
+      expect(
+        productSyncService.validarPublicacionesActivas,
+      ).toHaveBeenCalledWith(['MLC1'], {
+        MLC1: ['174934329486', '174934329487'],
+      });
+    });
+
     it('should return response when no products found', async () => {
       const mockProductList = {
         status: 200,
@@ -656,7 +689,7 @@ describe('MercadoLibreService', () => {
 
       const result = await service.listProducts();
 
-      expect(result.data.results).toEqual([]);
+      expect(result.data?.results).toEqual([]);
       expect(productSyncService.validateAndSyncProduct).not.toHaveBeenCalled();
     });
 
@@ -736,7 +769,11 @@ describe('MercadoLibreService', () => {
       jest.spyOn(service, 'getProductDetailsFromMl').mockResolvedValue({
         status: 200,
         error: undefined,
-        data: { id: 'MLC1', title: 'X', variations: [] },
+        data: {
+          id: 'MLC1',
+          title: 'X',
+          variations: [],
+        } as unknown as PublicacionMl,
       });
       mockProductSyncService.validateAndSyncProduct.mockResolvedValue({
         id: 1,

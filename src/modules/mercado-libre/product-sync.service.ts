@@ -4,13 +4,13 @@ import { Repository } from 'typeorm';
 import { Products } from '../products/entities/products.entity';
 import { Notification } from '../notifications/entities/notification.entity';
 import { GoogleLoggingService } from 'src/common/services/google-logging.service';
-
-// product-sync.service.ts
-/** Atributo de una publicación o variante de Mercado Libre (p. ej. SELLER_SKU) */
-interface AtributoMl {
-  id: string;
-  value_name?: string;
-}
+import {
+  AtributoMl,
+  PublicacionMl,
+  RespuestaMl,
+  VariacionMl,
+} from './mercado-libre.types';
+import { mensajeDeError } from 'src/common/utils/errores.util';
 
 /** Diferencia de stock, precio o enlace entre la base de datos y Mercado Libre */
 interface DiferenciaProductoMl {
@@ -30,15 +30,19 @@ export class ProductSyncService {
   ) {}
 
   async validateAndSyncProduct(
-    productDetails: any,
-    variation: any,
+    productDetails: RespuestaMl<PublicacionMl>,
+    variation: VariacionMl | PublicacionMl,
     isVariant: boolean,
   ) {
+    const publicacion = productDetails.data;
+    if (!publicacion) return null;
+    // La base guarda el id de la variante como texto; ML lo entrega como número
+    const idVariante = String(variation.id);
     // Buscar producto en la base de datos
     const productFromDB = await this.productsRepository.findOne({
       where: isVariant
-        ? { id_variante_ml: variation.id }
-        : { id_ml: productDetails.data.id },
+        ? { id_variante_ml: idVariante }
+        : { id_ml: publicacion.id },
     });
 
     if (!productFromDB) {
@@ -55,9 +59,9 @@ export class ProductSyncService {
 
           if (productBySku) {
             // Actualizar el producto con los detalles de Mercado Libre
-            productBySku.id_variante_ml = variation.id;
-            productBySku.id_ml = productDetails.data.id;
-            productBySku.enlace_ml = productDetails.data.permalink;
+            productBySku.id_variante_ml = idVariante;
+            productBySku.id_ml = publicacion.id;
+            productBySku.enlace_ml = publicacion.permalink;
             productBySku.publicado = true;
 
             // update() solo escribe estas columnas: no pisa el stock
@@ -79,8 +83,8 @@ export class ProductSyncService {
             return productBySku;
           }
         }
-      } else if (!isVariant && productDetails.data.attributes) {
-        const sku = productDetails.data.attributes.find(
+      } else if (!isVariant && publicacion.attributes) {
+        const sku = publicacion.attributes.find(
           (attribute: AtributoMl) => attribute.id === 'SELLER_SKU',
         )?.value_name;
 
@@ -91,8 +95,8 @@ export class ProductSyncService {
 
           if (productBySku) {
             // Actualizar el producto con los detalles de Mercado Libre
-            productBySku.id_ml = productDetails.data.id;
-            productBySku.enlace_ml = productDetails.data.permalink;
+            productBySku.id_ml = publicacion.id;
+            productBySku.enlace_ml = publicacion.permalink;
             productBySku.publicado = true;
 
             await this.productsRepository.update(productBySku.id, {
@@ -103,7 +107,7 @@ export class ProductSyncService {
 
             await this.googleLoggingService.log(
               'Producto encontrado por SKU y actualizado (no variant)',
-              { productId: productBySku.id, sku, mlId: productDetails.data.id },
+              { productId: productBySku.id, sku, mlId: publicacion.id },
               'INFO',
               'validateAndSyncProduct',
               'product-sync',
@@ -118,7 +122,7 @@ export class ProductSyncService {
         'Producto no encontrado en la base de datos',
         {
           variationId: isVariant ? variation.id : null,
-          productId: productDetails.data.id,
+          productId: publicacion.id,
         },
         'WARNING',
         'validateAndSyncProduct',
@@ -131,7 +135,10 @@ export class ProductSyncService {
     return productFromDB;
   }
 
-  async validateStockAndPrice(product: Products, productDetails: any) {
+  async validateStockAndPrice(
+    product: Products,
+    productDetails: VariacionMl | PublicacionMl,
+  ) {
     // Solo validar si la publicación está activa
     if (productDetails.status && productDetails.status !== 'active') {
       await this.googleLoggingService.log(
@@ -383,10 +390,10 @@ export class ProductSyncService {
       );
 
       return notification;
-    } catch (error: any) {
+    } catch (error: unknown) {
       await this.googleLoggingService.log(
         'Error al crear notificacion',
-        { error: error.message, title, description },
+        { error: mensajeDeError(error), title, description },
         'ERROR',
         'createProductNotification',
         'product-sync',
@@ -412,10 +419,10 @@ export class ProductSyncService {
       );
 
       return { success: true, count: products.length };
-    } catch (error: any) {
+    } catch (error: unknown) {
       await this.googleLoggingService.log(
         'Error al sincronizar lote de productos',
-        { error: error.message, count: products.length },
+        { error: mensajeDeError(error), count: products.length },
         'ERROR',
         'syncProductBatch',
         'product-sync',

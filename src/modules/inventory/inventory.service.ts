@@ -96,7 +96,7 @@ export class InventoryService {
   }
 
   // get inventory by id
-  async getInventoryById(t: any) {
+  async getInventoryById(t: { id: string | number }) {
     const queryBuilder =
       this.inventoryRepository.createQueryBuilder('inventory');
     queryBuilder.where('inventory.id = :id', { id: t.id });

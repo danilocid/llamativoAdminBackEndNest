@@ -1,6 +1,10 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import { SettingsService } from './settings.service';
+import {
+  mensajeDeError,
+  respuestaHttpDeError,
+} from 'src/common/utils/errores.util';
 
 /** Claves de configuración (almacenadas en la tabla `settings`). */
 export const TELEGRAM_BOT_TOKEN = 'telegram_bot_token';
@@ -15,6 +19,17 @@ const TELEGRAM_API_TIMEOUT_MS = 10000;
  * Los fallos nunca interrumpen el flujo de negocio: se loguean y se
  * devuelve `false`.
  */
+/**
+ * Motivo de un error de la API de Telegram: la descripción que devuelve la
+ * API o, si no hay respuesta, el mensaje del error (nunca la URL, que lleva
+ * el token del bot).
+ */
+const detalleErrorTelegram = (error: unknown): string => {
+  const cuerpo = respuestaHttpDeError(error)?.data as
+    { description?: string } | undefined;
+  return cuerpo?.description || mensajeDeError(error) || 'error desconocido';
+};
+
 @Injectable()
 export class TelegramService {
   private readonly logger = new Logger(TelegramService.name);
@@ -48,10 +63,9 @@ export class TelegramService {
 
       this.logger.log(`Mensaje de Telegram enviado: ${title}`);
       return true;
-    } catch (error: any) {
+    } catch (error: unknown) {
       // Nunca se incluye la URL de la petición: contiene el token del bot.
-      const detalle =
-        error?.response?.data?.description || error?.message || 'error desconocido';
+      const detalle = detalleErrorTelegram(error);
       this.logger.warn(`No se pudo enviar el mensaje de Telegram: ${detalle}`);
       return false;
     }
@@ -77,9 +91,8 @@ export class TelegramService {
         },
         { timeout: TELEGRAM_API_TIMEOUT_MS },
       );
-    } catch (error: any) {
-      const detalle =
-        error?.response?.data?.description || error?.message || 'error desconocido';
+    } catch (error: unknown) {
+      const detalle = detalleErrorTelegram(error);
       throw new BadRequestException(`Telegram rechazó el envío: ${detalle}`);
     }
 

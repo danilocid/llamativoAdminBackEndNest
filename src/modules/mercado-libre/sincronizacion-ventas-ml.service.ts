@@ -13,6 +13,29 @@ import { VentaMl } from './entities/venta-ml.entity';
 import { DetalleVentaMl } from './entities/detalle-venta-ml.entity';
 import { MercadoLibreAuthService } from './mercado-libre-auth.service';
 import { TelegramService } from '../settings/telegram.service';
+import {
+  mensajeDeError,
+  respuestaHttpDeError,
+} from 'src/common/utils/errores.util';
+import {
+  BusquedaOrdenesMl,
+  EnvioMl,
+  OrdenMl,
+  ProductoVentaMl,
+  RespuestaMl,
+} from './mercado-libre.types';
+
+/** Usuario autenticado en Mercado Libre (GET /users/me) */
+interface UsuarioMl {
+  id?: number;
+}
+
+/** Envío de una orden en la respuesta de listSales */
+export interface EnvioListadoMl {
+  /** Vacío si la orden no tiene envío */
+  idShipment?: number | string;
+  fulfilled: unknown;
+}
 
 /**
  * Fecha de corte para la sincronización de ventas de Mercado Libre.
@@ -68,17 +91,19 @@ export class SincronizacionVentasMlService {
     }
   }
 
-  async listSales(): Promise<{
-    error?: string;
-    status?: number;
-    data?: any;
-  }> {
-    let response = null;
+  async listSales(): Promise<
+    RespuestaMl<{ mlData?: OrdenMl[]; newData: EnvioListadoMl[] }>
+  > {
+    let response: {
+      error?: string;
+      status?: number;
+      data: BusquedaOrdenesMl | null;
+    } | null = null;
 
     const token = await this.mercadoLibreAuthService.getAuthToken();
 
     const userResponse = await firstValueFrom(
-      this.httpService.get('https://api.mercadolibre.com/users/me', {
+      this.httpService.get<UsuarioMl>('https://api.mercadolibre.com/users/me', {
         validateStatus: () => true,
         headers: {
           Authorization: 'Bearer ' + token,
@@ -102,10 +127,10 @@ export class SincronizacionVentasMlService {
       Authorization: 'Bearer ' + token,
       'Content-Type': 'application/json',
     };
-    let newData = [];
+    const newData: EnvioListadoMl[] = [];
     try {
       response = await firstValueFrom(
-        this.httpService.get(url, {
+        this.httpService.get<BusquedaOrdenesMl>(url, {
           validateStatus: () => true,
           headers: headers,
         }),
@@ -119,8 +144,9 @@ export class SincronizacionVentasMlService {
         'mercado-libre',
       );
 
-      if (response.data?.results?.length > 0) {
-        for (const order of response.data.results) {
+      const resultados = response.data?.results ?? [];
+      if (resultados.length > 0) {
+        for (const order of resultados) {
           const shipmentId = order.shipping?.id;
           if (shipmentId) {
             try {
@@ -143,10 +169,10 @@ export class SincronizacionVentasMlService {
               delete order.expiration_date;
               delete order.order_request;
               delete order.feedback;
-            } catch (error: any) {
+            } catch (error: unknown) {
               await this.googleLoggingService.log(
                 'Error al obtener detalle de envío',
-                { shipmentId, error: error.message },
+                { shipmentId, error: mensajeDeError(error) },
                 'ERROR',
                 'listSales',
                 'mercado-libre',
@@ -159,26 +185,26 @@ export class SincronizacionVentasMlService {
           });
         }
       }
-    } catch (error: any) {
+    } catch (error: unknown) {
       await this.googleLoggingService.log(
         'Error al listar ventas de Mercado Libre',
-        { error: error.message },
+        { error: mensajeDeError(error) },
         'ERROR',
         'listSales',
         'mercado-libre',
       );
       response = {
-        error: error.message,
-        status: error.response?.status,
+        error: mensajeDeError(error),
+        status: respuestaHttpDeError(error)?.status,
         data: null,
       };
     }
 
     return {
-      error: response?.data?.error,
+      error: response?.data?.error ?? response?.error,
       status: response?.status,
       data: {
-        mlData: response.data?.results,
+        mlData: response?.data?.results,
         newData,
       },
     };
@@ -188,7 +214,7 @@ export class SincronizacionVentasMlService {
     const token = await this.mercadoLibreAuthService.getAuthToken();
 
     const userResponse = await firstValueFrom(
-      this.httpService.get('https://api.mercadolibre.com/users/me', {
+      this.httpService.get<UsuarioMl>('https://api.mercadolibre.com/users/me', {
         validateStatus: () => true,
         headers: {
           Authorization: 'Bearer ' + token,
@@ -242,20 +268,20 @@ export class SincronizacionVentasMlService {
       // Órdenes que efectivamente cambiaron en esta corrida. Solo esas generan
       // notificación: si se recorrieran todas, cada pasada del cron repetiría
       // los mismos avisos.
-      const ordenesNotificar: any[] = [];
+      const ordenesNotificar: OrdenMl[] = [];
 
       // obtenerOrdenesDesde ya deja solo las órdenes desde la fecha de corte
       // (inclusive), para no importar ventas históricas
-      const ordenes: any[] = ordenesRecientes;
+      const ordenes: OrdenMl[] = ordenesRecientes;
 
       for (const order of ordenes) {
         const shipmentId = order.shipping?.id;
         if (!shipmentId) continue;
 
-        let shipmentData = null;
+        let shipmentData: EnvioMl | null = null;
         try {
           const shipmentResponse = await firstValueFrom(
-            this.httpService.get(
+            this.httpService.get<EnvioMl>(
               `https://api.mercadolibre.com/shipments/${shipmentId}`,
               {
                 validateStatus: () => true,
@@ -264,28 +290,30 @@ export class SincronizacionVentasMlService {
             ),
           );
           shipmentData = shipmentResponse.data;
-        } catch (error: any) {
+        } catch (error: unknown) {
           await this.googleLoggingService.log(
             'Error al obtener detalle de envío en syncSales',
-            { shipmentId, error: error.message },
+            { shipmentId, error: mensajeDeError(error) },
             'WARNING',
             'syncSales',
             'mercado-libre',
           );
         }
 
-        const productos = (order.order_items || []).map((item: any) => ({
-          id_ml: item.item?.id || '',
-          sku: item.item?.seller_sku || '',
-          titulo: item.item?.title || '',
-          cantidad: item.quantity || 1,
-          precio: item.unit_price || 0,
-        }));
+        const productos: ProductoVentaMl[] = (order.order_items || []).map(
+          (item) => ({
+            id_ml: item.item?.id || '',
+            sku: item.item?.seller_sku || '',
+            titulo: item.item?.title || '',
+            cantidad: item.quantity || 1,
+            precio: item.unit_price || 0,
+          }),
+        );
 
         const montoTotal = order.total_amount || 0;
         const costoEnvio = shipmentData?.shipping_option?.list_cost || null;
         const comisionMl = (order.order_items || []).reduce(
-          (sum: number, item: any) => sum + (item.sale_fee || 0),
+          (sum, item) => sum + (item.sale_fee || 0),
           0,
         );
 
@@ -439,16 +467,16 @@ export class SincronizacionVentasMlService {
         serverResponseMessage: 'Ventas sincronizadas correctamente',
         data: { total: ordenes.length, nuevas, actualizadas },
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
       await this.googleLoggingService.log(
         'Error al sincronizar ventas ML',
-        { error: error.message },
+        { error: mensajeDeError(error) },
         'ERROR',
         'syncSales',
         'mercado-libre',
       );
       throw new InternalServerErrorException(
-        'Error al sincronizar ventas: ' + error.message,
+        'Error al sincronizar ventas: ' + mensajeDeError(error),
       );
     }
   }
@@ -464,14 +492,17 @@ export class SincronizacionVentasMlService {
     sellerId: string | number,
     headers: Record<string, string>,
     desde: string,
-  ): Promise<any[]> {
-    const ordenes: any[] = [];
+  ): Promise<OrdenMl[]> {
+    const ordenes: OrdenMl[] = [];
     let offset = 0;
 
     for (let pagina = 0; pagina < MAX_PAGINAS_ORDENES_ML; pagina++) {
       const url = `https://api.mercadolibre.com/orders/search?seller=${sellerId}&sort=date_desc&limit=${ORDENES_POR_PAGINA_ML}&offset=${offset}`;
       const response = await firstValueFrom(
-        this.httpService.get(url, { validateStatus: () => true, headers }),
+        this.httpService.get<BusquedaOrdenesMl>(url, {
+          validateStatus: () => true,
+          headers,
+        }),
       );
       const resultados = response?.data?.results;
 

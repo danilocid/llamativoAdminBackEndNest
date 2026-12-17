@@ -24,6 +24,7 @@ import { Entities } from '../entities/entities/entities.entity';
 import { DocumentType } from '../common/entities/document_type.entity';
 import { PaymentMethod } from '../common/entities/payment_method.entity';
 import { AsociarVentaMlDto } from './dto/asociar-venta-ml.dto';
+import { ProductoVentaMl } from './mercado-libre.types';
 
 /**
  * Ventas de Mercado Libre ya sincronizadas: listado, detalle y su asociación
@@ -167,7 +168,7 @@ export class VentasMlService {
     }
 
     // Recoger todos los productos de todas las órdenes
-    const allProductos: any[] = [];
+    const allProductos: ProductoVentaMl[] = [];
     for (const detalle of ventaMl.detalles) {
       if (Array.isArray(detalle.productos)) {
         allProductos.push(...detalle.productos);

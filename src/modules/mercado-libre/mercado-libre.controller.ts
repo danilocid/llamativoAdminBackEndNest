@@ -18,6 +18,7 @@ import { SincronizacionVentasMlService } from './sincronizacion-ventas-ml.servic
 import { VentasMlService } from './ventas-ml.service';
 import { MercadoLibreAuthService } from './mercado-libre-auth.service';
 import { JwtAuthGuard } from 'src/common/guards/jwt-auth.guard';
+import { RequestConUsuario } from 'src/common/types/usuario-jwt';
 
 @Controller('mercado-libre')
 @ApiTags('Mercado Libre')
@@ -75,7 +76,10 @@ export class MercadoLibreController {
   @UseGuards(JwtAuthGuard)
   @Post('ventas-ml/asociar')
   @ApiBody({ type: AsociarVentaMlDto })
-  async asociarVentaMl(@Body() dto: AsociarVentaMlDto, @Req() req: any) {
+  async asociarVentaMl(
+    @Body() dto: AsociarVentaMlDto,
+    @Req() req: RequestConUsuario,
+  ) {
     return this.ventasMlService.asociarVentaMl(dto, req.user?.id);
   }
 

@@ -7,6 +7,19 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.34] - 2026-12-17
+
+### Fixed
+- Mercado Libre entrega el id de variante como número y `articulos.id_variante_ml` es texto: la revisión de publicaciones activas nunca los hacía coincidir y en cada corrida marcaba como no publicados los productos con variante ("la variación X ya no existe"). Ahora los ids se comparan como texto.
+- Los parámetros de `/reports` (mes, año, id, activo) se convierten al tipo que esperan los métodos; antes llegaban como texto. `GET /reports/data-types?activo=true` también filtra los activos (antes solo `activo=1`).
+- Los conteos de inventario sin usuario en el token quedan a nombre del usuario sistema, como las ventas, en vez de fallar.
+
+### Changed
+- Sin `any` explícitos en el código: tipos para las respuestas de Mercado Libre (`mercado-libre.types.ts`) y WooCommerce (`woocommerce.types.ts`), para `req.user` (`common/types/usuario-jwt.ts`) y para `ResponseDto`. Los errores capturados son `unknown` y se leen con `common/utils/errores.util.ts`.
+
+### Removed
+- `JwtAuthService` (`common/jwt`), registrado en `AuthModule` y sin uso.
+
 ## [2.0.33] - 2026-12-16
 
 ### Changed

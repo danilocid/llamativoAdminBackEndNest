@@ -15,6 +15,8 @@ import { GetInventoryDto } from './dto/get.dto';
 import { SaveInventoryDto } from './dto/save-inventory.dto';
 import { SubmitCountDto } from './dto/submit-count.dto';
 import { BulkCountDto } from './dto/bulk-count.dto';
+import { RequestConUsuario } from 'src/common/types/usuario-jwt';
+import { USUARIO_SISTEMA } from 'src/common/utils/db-errors.util';
 
 @Controller('inventories')
 @ApiTags('Inventories')
@@ -52,8 +54,14 @@ export class InventoryController {
   @Post('random-count')
   @ApiBearerAuth('jwt')
   @UseGuards(JwtAuthGuard)
-  async submitRandomCount(@Body() dto: SubmitCountDto, @Req() req: any) {
-    return await this.inventoriesService.submitRandomCount(dto, req.user.id);
+  async submitRandomCount(
+    @Body() dto: SubmitCountDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return await this.inventoriesService.submitRandomCount(
+      dto,
+      req.user?.id ?? USUARIO_SISTEMA,
+    );
   }
 
   // lookup product by SKU (cod_interno or cod_barras) for bulk count
@@ -68,15 +76,21 @@ export class InventoryController {
   @Post('bulk-count')
   @ApiBearerAuth('jwt')
   @UseGuards(JwtAuthGuard)
-  async submitBulkCount(@Body() dto: BulkCountDto, @Req() req: any) {
-    return await this.inventoriesService.submitBulkCount(dto, req.user.id);
+  async submitBulkCount(
+    @Body() dto: BulkCountDto,
+    @Req() req: RequestConUsuario,
+  ) {
+    return await this.inventoriesService.submitBulkCount(
+      dto,
+      req.user?.id ?? USUARIO_SISTEMA,
+    );
   }
 
   // get inventory by id
   @Get(':id')
   @ApiBearerAuth('jwt')
   @UseGuards(JwtAuthGuard)
-  async getInventoryById(@Param() t: any) {
+  async getInventoryById(@Param() t: { id: string }) {
     return await this.inventoriesService.getInventoryById(t);
   }
 

@@ -6,6 +6,30 @@ import { normalizeTitle } from './woocommerce.utils';
 import { Products } from '../products/entities/products.entity';
 import { MercadoLibreService } from '../mercado-libre/mercado-libre.service';
 import { Notification } from '../notifications/entities/notification.entity';
+import { ImagenMl, PublicacionMl } from '../mercado-libre/mercado-libre.types';
+import { CategoriaWoo, ProductoWoo } from './woocommerce.types';
+
+/** Datos de una publicación de ML con los que se crea el producto en Woo */
+interface CandidatoWooDesdeMl {
+  sku: string;
+  title: string;
+  stock: number;
+  description: string | null;
+  ml_permalink: string | null;
+  images: ImagenMl[];
+}
+
+/** Resultado por publicación de la creación en Woo */
+export interface ResultadoCreacionWoo {
+  created: boolean;
+  reason?: 'already_exists';
+  sku: string;
+  db_id: number;
+  woo_id: number;
+  woo_permalink: string | null;
+  ml_id: string;
+  ml_title: string;
+}
 
 /**
  * Crea en WooCommerce los productos publicados en Mercado Libre que la tienda
@@ -36,7 +60,7 @@ export class WoocommerceDesdeMlService {
       const mlListResponse =
         await this.mercadoLibreService.getProductListFromML();
       const publishedItemIds = (mlListResponse.data?.results ?? []) as string[];
-      const results: any[] = [];
+      const results: ResultadoCreacionWoo[] = [];
 
       for (const itemId of publishedItemIds) {
         const productDetailsResponse =
@@ -97,21 +121,23 @@ export class WoocommerceDesdeMlService {
     }
   }
 
-  private extractWooCreationCandidateFromMlProduct(mlProduct: any) {
+  private extractWooCreationCandidateFromMlProduct(
+    mlProduct: PublicacionMl,
+  ): CandidatoWooDesdeMl | null {
     if (
       Array.isArray(mlProduct.variations) &&
       mlProduct.variations.length > 0
     ) {
       for (const variation of mlProduct.variations) {
         const sku = variation?.attributes?.find(
-          (attribute: any) => attribute.id === 'SELLER_SKU',
+          (attribute) => attribute.id === 'SELLER_SKU',
         )?.value_name;
         if (!sku) {
           continue;
         }
 
         const suffix = (variation.attribute_combinations ?? [])
-          .map((attribute: any) => attribute.value_name)
+          .map((attribute) => attribute.value_name)
           .filter(Boolean)
           .join(' ');
 
@@ -128,7 +154,7 @@ export class WoocommerceDesdeMlService {
     }
 
     const sku = mlProduct.attributes?.find(
-      (attribute: any) => attribute.id === 'SELLER_SKU',
+      (attribute) => attribute.id === 'SELLER_SKU',
     )?.value_name;
     if (!sku) {
       return null;
@@ -152,15 +178,18 @@ export class WoocommerceDesdeMlService {
   }
 
   private async findWooProductBySku(sku: string) {
-    const response = await this.wooApi.get('products', {
+    const response = await this.wooApi.get<ProductoWoo[]>('products', {
       sku,
       per_page: 1,
     });
 
-    return (response.data as any[])?.[0] ?? null;
+    return response.data?.[0] ?? null;
   }
 
-  private async createWooProductFromMl(candidate: any, dbProduct: Products) {
+  private async createWooProductFromMl(
+    candidate: CandidatoWooDesdeMl,
+    dbProduct: Products,
+  ) {
     const categories = await this.resolveWooCategoriesByTitle(candidate.title);
     const description = this.buildWooDescription(
       candidate.description,
@@ -178,13 +207,13 @@ export class WoocommerceDesdeMlService {
       stock_quantity: dbProduct.stock,
       stock_status: dbProduct.stock > 0 ? 'instock' : 'outofstock',
       ...(categories.length > 0 && { categories }),
-      images: (candidate.images ?? []).slice(0, 8).map((image: any) => ({
+      images: candidate.images.slice(0, 8).map((image) => ({
         src: image.secure_url ?? image.url,
       })),
     };
 
     try {
-      const response = await this.wooApi.post('products', body);
+      const response = await this.wooApi.post<ProductoWoo>('products', body);
 
       this.logger.log(
         `Producto creado en WooCommerce | SKU=${candidate.sku} id=${response.data?.id}`,
@@ -239,17 +268,24 @@ export class WoocommerceDesdeMlService {
       ),
     );
 
-    return categories.filter(Boolean).map((category) => ({ id: category.id }));
+    return categories
+      .filter((category): category is CategoriaWoo => category !== null)
+      .map((category) => ({ id: category.id }));
   }
 
-  private async findWooCategoryByName(name: string) {
+  private async findWooCategoryByName(
+    name: string,
+  ): Promise<CategoriaWoo | null> {
     try {
-      const response = await this.wooApi.get('products/categories', {
-        search: name,
-        per_page: 100,
-      });
+      const response = await this.wooApi.get<CategoriaWoo[]>(
+        'products/categories',
+        {
+          search: name,
+          per_page: 100,
+        },
+      );
 
-      const categories = (response.data as any[]) ?? [];
+      const categories = response.data ?? [];
       const normalizedName = normalizeTitle(name);
       const existingCategory =
         categories.find(
@@ -260,9 +296,12 @@ export class WoocommerceDesdeMlService {
         return existingCategory;
       }
 
-      const createResponse = await this.wooApi.post('products/categories', {
-        name,
-      });
+      const createResponse = await this.wooApi.post<CategoriaWoo>(
+        'products/categories',
+        {
+          name,
+        },
+      );
 
       this.logger.log(
         `Categoría creada en WooCommerce | name=${name} id=${createResponse.data?.id}`,
@@ -278,7 +317,10 @@ export class WoocommerceDesdeMlService {
     }
   }
 
-  private async updateWooLinkInDb(dbProduct: Products, wooProduct: any) {
+  private async updateWooLinkInDb(
+    dbProduct: Products,
+    wooProduct: Pick<ProductoWoo, 'id' | 'permalink'>,
+  ) {
     const nextId = wooProduct?.id ? String(wooProduct.id) : null;
     const nextLink = wooProduct?.permalink ?? null;
 

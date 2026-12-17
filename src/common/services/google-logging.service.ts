@@ -12,7 +12,7 @@ export class GoogleLoggingService {
 
   async log(
     message: string,
-    data?: any,
+    data?: unknown,
     severity: LogSeverity = 'INFO',
     method?: string,
     service?: string,

@@ -7,6 +7,13 @@ import { Repository } from 'typeorm';
 import { Notification } from '../notifications/entities/notification.entity';
 import { MercadoLibreAuthService } from './mercado-libre-auth.service';
 import { ProductSyncService } from './product-sync.service';
+import { AxiosResponse } from 'axios';
+import { mensajeDeError } from 'src/common/utils/errores.util';
+import {
+  ListadoPublicacionesMl,
+  PublicacionMl,
+  RespuestaMl,
+} from './mercado-libre.types';
 
 /** ID del vendedor en Mercado Libre (variable ML_SELLER_ID) */
 const SELLER_ID_ML_POR_DEFECTO = '169479376';
@@ -53,20 +60,27 @@ export class MercadoLibreService {
       const publicacionesConError: { id: string; error: string }[] = [];
 
       for (const product of response.data.results) {
-        let productDetails = null;
         try {
-          productDetails = await this.getProductDetailsFromMl(product);
+          const productDetails = await this.getProductDetailsFromMl(product);
+          const publicacion = productDetails.data;
+          if (!publicacion) {
+            throw new Error(
+              productDetails.error ??
+                'Mercado Libre no devolvió la publicación',
+            );
+          }
+          // ML entrega el id de la variante como número y la base lo guarda
+          // como texto: se normaliza para poder compararlos
           variacionesPorPublicacion[product] = (
-            productDetails.data.variations || []
-          ).map((variation: any) => variation.id);
-          delete productDetails.data.sale_terms;
-          delete productDetails.data.pictures;
-          delete productDetails.data.shipping;
-          delete productDetails.data.seller_address;
-          //productDetails.data.attributes;
+            publicacion.variations || []
+          ).map((variation) => String(variation.id));
+          delete publicacion.sale_terms;
+          delete publicacion.pictures;
+          delete publicacion.shipping;
+          delete publicacion.seller_address;
 
-          if (productDetails.data.variations.length > 0) {
-            for (let variation of productDetails.data.variations) {
+          if (publicacion.variations?.length > 0) {
+            for (const variation of publicacion.variations) {
               const productFromDB =
                 await this.productSyncService.validateAndSyncProduct(
                   productDetails,
@@ -82,7 +96,7 @@ export class MercadoLibreService {
               } else {
                 await this.productSyncService.createProductNotification(
                   'Producto no encontrado',
-                  `El producto ${productDetails.data.title} con ID ${variation.id} no se encontró en la base de datos`,
+                  `El producto ${publicacion.title} con ID ${variation.id} no se encontró en la base de datos`,
                 );
               }
             }
@@ -90,21 +104,21 @@ export class MercadoLibreService {
             const productFromDB =
               await this.productSyncService.validateAndSyncProduct(
                 productDetails,
-                productDetails.data,
+                publicacion,
                 false,
               );
 
             if (productFromDB) {
               await this.productSyncService.validateStockAndPrice(
                 productFromDB,
-                productDetails.data,
+                publicacion,
               );
             } else {
               let notificationText =
                 'El producto ' +
-                productDetails.data.title +
+                publicacion.title +
                 ' con ID ' +
-                productDetails.data.id +
+                publicacion.id +
                 ' no se encontró en la base de datos';
               // Crear notificación
               await this.notificationRepository.save({
@@ -114,19 +128,22 @@ export class MercadoLibreService {
             }
           }
 
-          response.data.details.push(productDetails.data);
-        } catch (error: any) {
+          response.data.details.push(publicacion);
+        } catch (error: unknown) {
           // Registrar solo un log de error por cada producto
           await this.googleLoggingService.log(
             'Error al obtener detalles del producto de Mercado Libre',
-            { error: error.message, product },
+            { error: mensajeDeError(error), product },
             'ERROR',
             'listProducts',
             'mercado-libre',
           );
           // Un ítem con error no debe cortar la revisión de los demás (ni el
           // resto del job): se sigue con el siguiente
-          publicacionesConError.push({ id: product, error: error.message });
+          publicacionesConError.push({
+            id: product,
+            error: mensajeDeError(error),
+          });
         }
       }
 
@@ -198,9 +215,9 @@ export class MercadoLibreService {
 
   async getProductDetailsFromMl(id: string) {
     const url = `https://api.mercadolibre.com/items/${id}?include_attributes=all`;
-    let response = null;
+    let response: AxiosResponse<PublicacionMl & { error?: string }>;
 
-    let token = await this.mercadoLibreAuthService.getAuthToken();
+    const token = await this.mercadoLibreAuthService.getAuthToken();
 
     const headers = {
       Authorization: 'Bearer ' + token,
@@ -208,34 +225,22 @@ export class MercadoLibreService {
     };
     try {
       response = await firstValueFrom(
-        this.httpService.get(url, {
+        this.httpService.get<PublicacionMl & { error?: string }>(url, {
           validateStatus: () => true,
           headers: headers,
         }),
       );
-    } catch (error: any) {
-      /*  await this.googleLoggingService.log(
-        'Error al obtener detalles del producto de Mercado Libre',
-        { error: error.message, id },
-        'ERROR',
-        'getProductDetailsFromMl',
-        'mercado-libre',
-      ); */
-      response = {
-        error: error.message,
-        status: error.response?.status,
-        data: null,
-      };
+    } catch (error: unknown) {
       throw new Error(
         'Error al obtener detalles del producto de Mercado Libre: ' +
-          error.message,
+          mensajeDeError(error),
       );
     }
 
     return {
       error: response?.data?.error,
       status: response?.status,
-      data: response?.data,
+      data: response?.data ?? null,
     };
   }
 
@@ -245,11 +250,7 @@ export class MercadoLibreService {
    * `data.listadoCompleto` indica si se pudo leer entero (false cuando hay
    * más publicaciones que las que la API entrega por offset).
    */
-  async getProductListFromML(): Promise<{
-    error?: string;
-    status?: number;
-    data?: any;
-  }> {
+  async getProductListFromML(): Promise<RespuestaMl<ListadoPublicacionesMl>> {
     const token = await this.mercadoLibreAuthService.getAuthToken();
     const sellerId = process.env.ML_SELLER_ID || SELLER_ID_ML_POR_DEFECTO;
     const baseUrl = `https://api.mercadolibre.com/users/${sellerId}/items/search?include_filters=true&status=active`;
@@ -259,30 +260,31 @@ export class MercadoLibreService {
     };
 
     const ids: string[] = [];
-    let primeraPagina: any = null;
+    let primeraPagina: AxiosResponse<ListadoPublicacionesMl> | null = null;
     let total = 0;
     let offset = 0;
 
     while (true) {
       const url = `${baseUrl}&limit=${PUBLICACIONES_POR_PAGINA_ML}&offset=${offset}`;
-      let response: any;
+      let response: AxiosResponse<ListadoPublicacionesMl>;
       try {
         response = await firstValueFrom(
-          this.httpService.get(url, {
+          this.httpService.get<ListadoPublicacionesMl>(url, {
             validateStatus: () => true,
             headers: headers,
           }),
         );
-      } catch (error: any) {
+      } catch (error: unknown) {
         await this.googleLoggingService.log(
           'Error al listar productos de Mercado Libre',
-          { error: error.message, offset },
+          { error: mensajeDeError(error), offset },
           'ERROR',
           'getProductListFromML',
           'mercado-libre',
         );
         throw new Error(
-          'Error al listar productos de Mercado Libre: ' + error.message,
+          'Error al listar productos de Mercado Libre: ' +
+            mensajeDeError(error),
         );
       }
 
