@@ -7,6 +7,12 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.36] - 2026-12-17
+
+### Added
+- Cloud Build corre el lint, los tests unitarios y las e2e antes de construir la imagen. Si alguno falla, el build se detiene y no se despliega (antes se desplegaba cualquier push sin verificar).
+- Script `lint:ci`: el mismo lint sin `--fix`, para que en Cloud Build falle en vez de corregir.
+
 ## [2.0.35] - 2026-12-17
 
 ### Fixed

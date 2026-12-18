@@ -1,4 +1,20 @@
 steps:
+  # Verificación antes de construir la imagen: si el lint o algún test falla,
+  # Cloud Build se detiene y no se despliega. Las e2e usan mocks (sin base de
+  # datos). Misma versión de Node y pnpm que el Dockerfile.
+  - id: 'verificar'
+    name: 'node:24-slim'
+    entrypoint: bash
+    args:
+      - '-c'
+      - |
+        set -e
+        npm install -g pnpm@11.1.3
+        pnpm install --frozen-lockfile
+        pnpm run lint:ci
+        pnpm test
+        pnpm run test:e2e
+
   - name: 'gcr.io/cloud-builders/docker'
     args: ['build', '-t', 'gcr.io/$PROJECT_ID/llamativo-admin-backend:$COMMIT_SHA', '.']
 

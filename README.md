@@ -28,7 +28,7 @@ Backend de administración para Llamativo, desarrollado con NestJS 11. API REST 
 
 ## Versión Actual
 
-**v2.0.18** - Ver [CHANGELOG.md](CHANGELOG.md) para detalles de cambios.
+**v2.0.36** - Ver [CHANGELOG.md](CHANGELOG.md) para detalles de cambios.
 
 ## Tecnologías
 
@@ -156,7 +156,12 @@ pnpm run test:cov
 
 # Tests end-to-end
 pnpm run test:e2e
+
+# Lint sin corregir (el que corre Cloud Build)
+pnpm run lint:ci
 ```
+
+Cloud Build (`cloudbuild.yaml`) corre `lint:ci`, `pnpm test` y `pnpm run test:e2e` antes de construir la imagen: si alguno falla, el push no se despliega. Las e2e usan mocks y no necesitan base de datos.
 
 **Cobertura Actual:**
 
