@@ -104,7 +104,8 @@ describe('ProductSyncService', () => {
 
     describe('cuando el producto existe en la base de datos', () => {
       it('retorna el producto directamente si es variante', async () => {
-        mockProductsRepository.findOne.mockResolvedValue(mockProduct);
+        const publicado = { ...mockProduct, publicado: true };
+        mockProductsRepository.findOne.mockResolvedValue(publicado);
 
         const result = await service.validateAndSyncProduct(
           productDetails,
@@ -112,14 +113,16 @@ describe('ProductSyncService', () => {
           true,
         );
 
-        expect(result).toEqual(mockProduct);
+        expect(result).toEqual(publicado);
+        expect(productsRepository.update).not.toHaveBeenCalled();
         expect(productsRepository.findOne).toHaveBeenCalledWith({
           where: { id_variante_ml: variation.id },
         });
       });
 
       it('retorna el producto directamente si no es variante', async () => {
-        mockProductsRepository.findOne.mockResolvedValue(mockProduct);
+        const publicado = { ...mockProduct, publicado: true };
+        mockProductsRepository.findOne.mockResolvedValue(publicado);
 
         const result = await service.validateAndSyncProduct(
           productDetails,
@@ -127,9 +130,43 @@ describe('ProductSyncService', () => {
           false,
         );
 
-        expect(result).toEqual(mockProduct);
+        expect(result).toEqual(publicado);
         expect(productsRepository.findOne).toHaveBeenCalledWith({
           where: { id_ml: publicacion.id },
+        });
+      });
+
+      it('vuelve a marcar como publicado un producto que figura como no publicado', async () => {
+        const noPublicado = { ...mockProduct, publicado: false };
+        mockProductsRepository.findOne.mockResolvedValue(noPublicado);
+
+        const result = await service.validateAndSyncProduct(
+          productDetails,
+          variation,
+          true,
+        );
+
+        expect(result).toEqual({ ...mockProduct, publicado: true });
+        // Solo escribe la columna publicado: no pisa el stock
+        expect(productsRepository.update).toHaveBeenCalledWith(mockProduct.id, {
+          publicado: true,
+        });
+      });
+
+      it('busca la variante por su id como texto aunque ML lo entregue como número', async () => {
+        mockProductsRepository.findOne.mockResolvedValue({
+          ...mockProduct,
+          publicado: true,
+        });
+
+        await service.validateAndSyncProduct(
+          productDetails,
+          { ...variation, id: 174934329486 },
+          true,
+        );
+
+        expect(productsRepository.findOne).toHaveBeenCalledWith({
+          where: { id_variante_ml: '174934329486' },
         });
       });
     });

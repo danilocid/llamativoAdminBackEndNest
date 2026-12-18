@@ -132,6 +132,28 @@ export class ProductSyncService {
       return null;
     }
 
+    // El listado solo trae publicaciones activas: si el producto figura como
+    // no publicado (p. ej. lo despublicó la validación inversa cuando los ids
+    // de variante no coincidían por tipo), se vuelve a marcar como publicado
+    if (!productFromDB.publicado) {
+      productFromDB.publicado = true;
+      // update() solo escribe esta columna: no pisa el stock
+      await this.productsRepository.update(productFromDB.id, {
+        publicado: true,
+      });
+      await this.googleLoggingService.log(
+        'Producto con publicación activa en ML marcado otra vez como publicado',
+        {
+          productId: productFromDB.id,
+          id_ml: publicacion.id,
+          variationId: isVariant ? idVariante : null,
+        },
+        'INFO',
+        'validateAndSyncProduct',
+        'product-sync',
+      );
+    }
+
     return productFromDB;
   }
 

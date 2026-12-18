@@ -7,6 +7,11 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.35] - 2026-12-17
+
+### Fixed
+- Los productos con variante que la revisión de publicaciones activas marcó como no publicados por error (antes de la 2.0.34) no se volvían a marcar: la sincronización los encuentra por el id de variante y solo marcaba `publicado` cuando los encontraba por SKU. Ahora, si un producto aparece en una publicación activa y figura como no publicado, se marca como publicado.
+
 ## [2.0.34] - 2026-12-17
 
 ### Fixed
