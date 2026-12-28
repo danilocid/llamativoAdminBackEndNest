@@ -2,6 +2,11 @@ import { Sales } from './entities/sales.entity';
 import { resolverOrden } from 'src/common/utils/orden.util';
 import { registrarVenta } from './registrar-venta';
 import {
+  getSalePayment,
+  markSaleAsPending,
+  registerSaleCollection,
+} from '../finances/sale-collection';
+import {
   esErrorDuplicado,
   USUARIO_SISTEMA,
 } from 'src/common/utils/db-errors.util';
@@ -117,6 +122,7 @@ export class SalesService {
         sale: sale,
         details: details,
         extraCosts: extraCosts,
+        payment: await getSalePayment(this.dataSource.manager, id),
       },
     };
   }
@@ -126,11 +132,12 @@ export class SalesService {
   // sin stock) no queda ninguna parte de la venta guardada.
   async createSale(t: CreateSaleDto, usuarioId: number = USUARIO_SISTEMA) {
     try {
-      const venta = await this.guardarVenta(t, usuarioId);
+      const { venta, cobro } = await this.guardarVenta(t, usuarioId);
       return {
         serverResponseCode: 201,
         serverResponseMessage: 'Venta creada.',
-        data: { id: venta.id },
+        // Cuenta donde quedó el cobro automático (null si no se generó)
+        data: { id: venta.id, collectionAccount: cobro?.cuenta.nombre ?? null },
       };
     } catch (error: unknown) {
       // Dos peticiones simultáneas con el mismo documento: el índice único
@@ -211,7 +218,7 @@ export class SalesService {
         productEntities.push(productExist);
       }
 
-      return registrarVenta(manager, {
+      const venta = await registrarVenta(manager, {
         documento: t.documento,
         tipo_documento: documentType,
         cliente: client,
@@ -237,6 +244,12 @@ export class SalesService {
           costo_imp: t.costo_imp,
         },
       });
+      if (t.pendiente_pago) {
+        await markSaleAsPending(manager, venta.id);
+        return { venta, cobro: null };
+      }
+      const cobro = await registerSaleCollection(manager, venta);
+      return { venta, cobro };
     });
   }
 

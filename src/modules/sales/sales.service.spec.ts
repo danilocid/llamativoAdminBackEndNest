@@ -19,6 +19,10 @@ import { PaymentMethod } from '../common/entities/payment_method.entity';
 import { Products } from '../products/entities/products.entity';
 import { ProductMovementDetail } from '../products-movements/entities/product_movement_detail.entity';
 import { ProductMovementType } from '../products-movements/entities/product_movement_type.entity';
+import { PaymentMethodAccount } from '../finances/entities/payment-method-account.entity';
+import { CreditSale } from '../finances/entities/credit-sale.entity';
+import { MovementCategory } from '../finances/entities/movement-category.entity';
+import { FinancialMovement } from '../finances/entities/financial-movement.entity';
 import { CreateSaleDto } from './dto/create-sale.dto';
 import { descontarStock } from '../../common/utils/stock.util';
 
@@ -45,6 +49,7 @@ describe('SalesService', () => {
   // Datos de referencia que devuelve el manager según la entidad consultada
   let productosPorId: Record<number, Products>;
   let ventaExistente: Sales | null;
+  let cuentaDelMedioPago: any;
 
   const manager = {
     findOne: jest.fn(async (entidad: unknown, opciones: any) => {
@@ -52,11 +57,15 @@ describe('SalesService', () => {
         case Entities:
           return { rut: '11111111-1' };
         case DocumentType:
-          return { id: 1 };
+          return { id: 1, tipo: 'Boleta' };
         case PaymentMethod:
           return { id: 1 };
         case Sales:
           return ventaExistente;
+        case PaymentMethodAccount:
+          return cuentaDelMedioPago && { cuenta: cuentaDelMedioPago };
+        case MovementCategory:
+          return { id: 20, nombre: 'Ventas', tipo: 'ingreso' };
         case SalesExtraCosts:
           return { id: opciones.where.id };
         case ProductMovementType:
@@ -71,6 +80,7 @@ describe('SalesService', () => {
       if (entidad instanceof Sales) entidad.id = 50;
       return entidad;
     }),
+    insert: jest.fn(),
   };
 
   const mockDataSource = {
@@ -109,6 +119,7 @@ describe('SalesService', () => {
     jest.clearAllMocks();
     productosPorId = { 1: producto() };
     ventaExistente = null;
+    cuentaDelMedioPago = null;
     mockDescontarStock.mockResolvedValue(true);
 
     const repositorio = {};
@@ -145,7 +156,7 @@ describe('SalesService', () => {
       expect(venta).toEqual({
         serverResponseCode: 201,
         serverResponseMessage: 'Venta creada.',
-        data: { id: 50 },
+        data: { id: 50, collectionAccount: null },
       });
       expect(mockDescontarStock).toHaveBeenCalledWith(manager, 1, 2);
       expect(guardadosDe(SalesDetails)).toHaveLength(1);
@@ -284,6 +295,77 @@ describe('SalesService', () => {
       expect(await errores(dto({ productos: [] }))).toContain(
         'La venta debe tener al menos un producto',
       );
+    });
+  });
+
+  describe('cobro automático en Finanzas', () => {
+    const efectivo = (cambios = {}) => ({
+      id: 3,
+      nombre: 'Efectivo',
+      activa: true,
+      fecha_saldo_inicial: '2020-01-01',
+      ...cambios,
+    });
+
+    it('registra el ingreso por el total en la cuenta del medio de pago', async () => {
+      cuentaDelMedioPago = efectivo();
+
+      const res = await service.createSale(dto(), 4);
+
+      expect(res.data).toEqual({ id: 50, collectionAccount: 'Efectivo' });
+      expect(guardadosDe(FinancialMovement)).toEqual([
+        expect.objectContaining({
+          tipo: 'ingreso',
+          monto: 23800,
+          cuenta: cuentaDelMedioPago,
+          categoria: expect.objectContaining({ nombre: 'Ventas' }),
+          descripcion: 'Venta #50 (Boleta 1234)',
+          usuario: 4,
+          venta_id: 50,
+        }),
+      ]);
+    });
+
+    it('pendiente de pago: guarda la venta sin cobro y la deja por cobrar', async () => {
+      cuentaDelMedioPago = efectivo();
+
+      const res = await service.createSale(dto({ pendiente_pago: true }));
+
+      expect(res.data).toEqual({ id: 50, collectionAccount: null });
+      expect(guardadosDe(FinancialMovement)).toHaveLength(0);
+      expect(manager.insert).toHaveBeenCalledWith(CreditSale, {
+        venta_id: 50,
+      });
+    });
+
+    it('usa el día de Chile aunque en UTC ya sea el siguiente', async () => {
+      cuentaDelMedioPago = efectivo();
+      jest
+        .useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+        .setSystemTime(new Date('2026-12-22T01:16:00Z'));
+      try {
+        await service.createSale(dto());
+      } finally {
+        jest.useRealTimers();
+      }
+      const [cobro] = guardadosDe(FinancialMovement) as FinancialMovement[];
+      expect(cobro.fecha).toBe('2026-12-21');
+    });
+
+    it.each([
+      ['el medio de pago no tiene cuenta', null],
+      ['la cuenta está desactivada', efectivo({ activa: false })],
+      [
+        'la cuenta parte después de la venta',
+        efectivo({ fecha_saldo_inicial: '2999-01-01' }),
+      ],
+    ])('guarda la venta sin cobro si %s', async (_, cuenta) => {
+      cuentaDelMedioPago = cuenta;
+
+      const res = await service.createSale(dto());
+
+      expect(res.data).toEqual({ id: 50, collectionAccount: null });
+      expect(guardadosDe(FinancialMovement)).toHaveLength(0);
     });
   });
 });

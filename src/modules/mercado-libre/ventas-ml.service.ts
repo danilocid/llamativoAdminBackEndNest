@@ -14,6 +14,7 @@ import {
   obtenerOCrearCostoExtra,
   registrarVenta,
 } from '../sales/registrar-venta';
+import { removeSaleCollection } from '../finances/sale-collection';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { Products } from '../products/entities/products.entity';
@@ -288,7 +289,7 @@ export class VentasMlService {
     }
 
     // Vínculo en ambos sentidos y costos extra, todo o nada
-    await this.dataSource.transaction(async (manager) => {
+    const cobroQuitado = await this.dataSource.transaction(async (manager) => {
       await this.vincularVentaMl(manager, ventaMl.id, sale.id);
       const vinculoVenta = await manager
         .createQueryBuilder()
@@ -309,11 +310,17 @@ export class VentasMlService {
         detalle.monto = costo.monto;
         await manager.save(detalle);
       }
+
+      // Si se registró como venta directa tiene un cobro (o un pendiente) por
+      // el total, que no corresponde: Mercado Libre paga después y descuenta sus cargos
+      return removeSaleCollection(manager, sale.id);
     });
 
     return {
       serverResponseCode: 200,
-      serverResponseMessage: 'Venta vinculada correctamente',
+      serverResponseMessage: cobroQuitado
+        ? 'Venta vinculada correctamente. Se quitó su cobro directo de Finanzas.'
+        : 'Venta vinculada correctamente',
       data: { venta_id: sale.id },
     };
   }

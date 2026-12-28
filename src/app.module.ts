@@ -19,6 +19,7 @@ import { WoocommerceModule } from './modules/woocommerce/woocommerce.module';
 import { GoogleLoggingModule } from './common/services/google-logging.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { PrintModule } from './modules/print/print.module';
+import { FinancesModule } from './modules/finances/finances.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { PrintModule } from './modules/print/print.module';
     WoocommerceModule,
     SettingsModule,
     PrintModule,
+    FinancesModule,
   ],
   controllers: [],
   providers: [

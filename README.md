@@ -28,7 +28,7 @@ Backend de administración para Llamativo, desarrollado con NestJS 11. API REST 
 
 ## Versión Actual
 
-**v2.0.36** - Ver [CHANGELOG.md](CHANGELOG.md) para detalles de cambios.
+**v2.0.37** - Ver [CHANGELOG.md](CHANGELOG.md) para detalles de cambios.
 
 ## Tecnologías
 
@@ -48,6 +48,7 @@ Backend de administración para Llamativo, desarrollado con NestJS 11. API REST 
 - Autenticación JWT con guards de seguridad
 - Gestión completa de productos e inventario
 - Módulos de ventas, compras y recepciones
+- **Finanzas**: cuentas, movimientos y categorías, cobro automático de ventas directas, ventas pendientes de pago, liberaciones de dinero de Mercado Libre y resumen mensual
 - Sistema de reportes y estadísticas
 - **Conteo aleatorio de inventario** con ajuste automático de stock
 - Integración con Mercado Libre (OAuth2, sincronización de productos)
@@ -57,7 +58,7 @@ Backend de administración para Llamativo, desarrollado con NestJS 11. API REST 
 - Logging centralizado con Google Cloud Platform
 - Sistema de notificaciones
 - Sincronización del RCV del SII mediante el servicio de scraping independiente `llamativoAdminRcvScrapp` (el backend solo recibe los registros)
-- Suite completa de pruebas unitarias (195 tests)
+- Suite completa de pruebas unitarias (355 tests)
 - Soporte para productos deprecados
 - Resúmenes de inventario con cálculos de rentabilidad
 
@@ -179,7 +180,8 @@ Cloud Build (`cloudbuild.yaml`) corre `lint:ci`, `pnpm test` y `pnpm run test:e2
 - **WoocommerceService**: 19 tests (catálogo, sync ML, revisión de stocks, resumen anti-acumulación, sincronización)
 - **WoocommerceController**: 3 tests (listProducts con flag de sincronización y delegación)
 - **TimestampsSubscriber**: 5 tests
-- **Total**: 195 tests unitarios en 14 suites
+- **Finanzas**: cuentas y movimientos, ventas por cobrar, liberaciones de Mercado Libre y resumen mensual
+- **Total**: 355 tests unitarios en 30 suites
 
 ## Estructura del Proyecto
 
@@ -196,6 +198,7 @@ src/
 │   ├── auth/               # Autenticación y autorización
 │   ├── common/             # Endpoints comunes
 │   ├── entities/           # Gestión de entidades (clientes, proveedores)
+│   ├── finances/           # Cuentas, movimientos, ventas por cobrar y liberaciones de ML
 │   ├── inventory/          # Control de inventario
 │   ├── mercado-libre/      # Integración con Mercado Libre
 │   ├── notifications/      # Sistema de notificaciones
@@ -272,10 +275,26 @@ frontend imprime en modo anónimo (QZ Tray pide confirmación en cada impresión
 ### Ventas
 
 - `GET /sales` - Listar ventas (parámetros: `page`, `param`, `order`, `sort`, y `filtro=sin_ml` para excluir las que ya tienen venta ML asociada)
-- `POST /sales` - Registrar venta
-- `GET /sales/:id` - Obtener detalle de venta
+- `POST /sales` - Registrar venta. Registra su cobro en Finanzas si el medio de pago tiene una cuenta asignada; con `pendiente_pago: true` la deja por cobrar
+- `GET /sales/:id` - Obtener detalle de venta (incluye su estado de pago en `payment`)
 - `GET /sales/extra-costs` - Listar tipos de costos extra
 - `GET /sales/extra-costs/last/:productId` - Obtener últimos costos extra por producto
+
+### Finanzas
+
+Todos requieren JWT.
+
+- `GET /finances/accounts`, `POST /finances/accounts`, `PUT /finances/accounts/:id` - Cuentas de dinero con su saldo actual (`?active=true` para solo las activas)
+- `GET /finances/categories`, `POST /finances/categories`, `PUT /finances/categories/:id` - Categorías de ingresos y egresos
+- `GET /finances/movements`, `POST /finances/movements`, `PUT /finances/movements/:id`, `DELETE /finances/movements/:id` - Movimientos de dinero (filtros por cuenta, tipo, categoría y fechas)
+- `GET /finances/payment-methods`, `PUT /finances/payment-methods/:id` - Cuenta que recibe las ventas de cada medio de pago
+- `GET /finances/receivables` - Ventas directas pendientes de pago
+- `POST /finances/receivables/:saleId/payment` - Registrar el pago de una venta pendiente
+- `GET /finances/ml-releases/pending` - Ventas de Mercado Libre por liberar (`?includeOlder=true` incluye las anteriores a la cuenta MercadoPago)
+- `POST /finances/ml-releases` - Registrar el dinero liberado de una venta
+- `GET /finances/summary/:month/:year` - Saldos por cuenta e ingresos y egresos por categoría del mes
+
+> Eliminar el ingreso de un pago o de una liberación deja la venta otra vez por cobrar o por liberar. El cobro automático de una venta no se puede eliminar.
 
 ### Mercado Libre
 

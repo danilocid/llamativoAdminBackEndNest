@@ -3,8 +3,10 @@ import { Type } from 'class-transformer';
 import {
   ArrayNotEmpty,
   IsArray,
+  IsBoolean,
   IsInt,
   IsNumber,
+  IsOptional,
   IsString,
   Min,
   ValidateNested,
@@ -121,6 +123,15 @@ export class CreateSaleDto {
     },
   )
   medio_pago: number;
+
+  @ApiProperty({
+    description: 'true si el cliente pagará después: no se registra el cobro',
+    required: false,
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'pendiente_pago debe ser verdadero o falso' })
+  pendiente_pago?: boolean;
 
   @ApiProperty({
     description: 'monto neto de la venta',

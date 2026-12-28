@@ -23,6 +23,7 @@ import { DetalleVentaMl } from './entities/detalle-venta-ml.entity';
 import { Sales } from '../sales/entities/sales.entity';
 import { SalesDetails } from '../sales/entities/sales-details.entity';
 import { SalesExtraCosts } from '../sales/entities/sales-extra-costs.entity';
+import { FinancialMovement } from '../finances/entities/financial-movement.entity';
 import { SalesExtraCostDetails } from '../sales/entities/sales-extra-cost-details.entity';
 import { Entities } from '../entities/entities/entities.entity';
 import { DocumentType } from '../common/entities/document_type.entity';
@@ -876,6 +877,7 @@ describe('MercadoLibreService', () => {
         }
         return entidad;
       }),
+      delete: jest.fn(async () => ({ affected: 0 })),
     };
     const repo = (clase: any): any => moduleRef.get(getRepositoryToken(clase));
     const ventaMl = (cambios: any = {}) => ({
@@ -994,6 +996,22 @@ describe('MercadoLibreService', () => {
           ([e]: any[]) => e instanceof SalesExtraCostDetails,
         ),
       ).toBe(true);
+    });
+
+    it('vincular una venta directa quita su cobro automático de Finanzas', async () => {
+      mockVentaMlRepository.findOne.mockResolvedValue(ventaMl());
+      repo(Sales).findOne.mockResolvedValue({ id: 50, venta_ml_id: null });
+      manager.delete.mockResolvedValueOnce({ affected: 1 });
+
+      const result = await ventasMlService.vincularVentaExistente({
+        venta_ml_id: 77,
+        venta_id: 50,
+      });
+
+      expect(manager.delete).toHaveBeenCalledWith(FinancialMovement, {
+        venta_id: 50,
+      });
+      expect(result.serverResponseMessage).toContain('cobro directo');
     });
 
     it('si otra vinculación ganó la carrera responde 409', async () => {

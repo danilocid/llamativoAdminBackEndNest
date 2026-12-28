@@ -7,6 +7,23 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.37] - 2026-12-27
+
+### Added
+- **Módulo de Finanzas** (`/finances`): cuentas de dinero con saldo inicial a una fecha, categorías, movimientos (ingresos, egresos y transferencias) y resumen mensual con saldos por cuenta y totales por categoría.
+- **Cobro automático de ventas directas**: cada medio de pago puede tener una cuenta asignada (`/finances/payment-methods`) y `POST /sales` registra ahí el ingreso, en la misma transacción. La respuesta incluye `id` y `collectionAccount`.
+- **Ventas pendientes de pago**: `POST /sales` acepta `pendiente_pago: true` y no registra el cobro. `GET /finances/receivables` lista lo que falta cobrar y `POST /finances/receivables/:saleId/payment` registra el pago, una sola vez y por el total. `GET /sales/:id` incluye el estado de pago en `payment`.
+- **Liberaciones de Mercado Libre**: `GET /finances/ml-releases/pending` lista las ventas pagadas cuyo dinero no se ha recibido, con el monto estimado (total menos comisión y envío), y `POST /finances/ml-releases` registra lo realmente recibido.
+- Migraciones `CreateFinanceTables`, `LinkSalesToFinances`, `AddVentaMlIdToFinancialMovements` y `CreateSalesOnCredit`. Crean tablas nuevas (`cuentas_financieras`, `categorias_movimiento`, `movimientos_financieros`, `cuentas_por_medio_pago`, `ventas_a_credito`) y dejan sembradas las cuentas BancoEstado, MercadoPago y Efectivo con saldo 0 desde el día en que se aplican.
+- Script `dev`, equivalente a `start:dev`.
+
+### Changed
+- Vincular una venta directa a una de Mercado Libre le quita su cobro o su pendiente de pago en Finanzas: ese dinero llega con la liberación.
+
+### Notes
+- Ni el pago de una venta ni una liberación aceptan fechas futuras o anteriores a la venta.
+- Si faltan las tablas de finanzas, las ventas se siguen registrando, pero sin cobro.
+
 ## [2.0.36] - 2026-12-17
 
 ### Added
