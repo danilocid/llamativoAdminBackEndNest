@@ -20,7 +20,9 @@ import { CreateAccountDto, UpdateAccountDto } from './dto/account.dto';
 import { CreateCategoryDto, UpdateCategoryDto } from './dto/category.dto';
 import { GetMovementsDto, SaveMovementDto } from './dto/movement.dto';
 import {
+  AccountSummary,
   AggregatedMovementRow,
+  CategorySummary,
   monthRange,
   SALES_CATEGORY,
   summarizeAccounts,
@@ -29,6 +31,19 @@ import {
 
 /** Rango que cubre todos los movimientos (para el saldo actual) */
 const ALL_TIME = { start: '0000-01-01', end: '9999-12-31' };
+
+/** Saldos y flujos de un período */
+export interface PeriodFinanceSummary {
+  accounts: AccountSummary[];
+  categories: CategorySummary[];
+  totals: {
+    openingBalance: number;
+    income: number;
+    expenses: number;
+    netFlow: number;
+    closingBalance: number;
+  };
+}
 
 @Injectable()
 export class FinancesService {
@@ -367,6 +382,24 @@ export class FinancesService {
     }
     const { start, end } = monthRange(month, year);
 
+    return {
+      serverResponseCode: 200,
+      serverResponseMessage: 'Resumen financiero obtenido.',
+      data: { month, year, ...(await this.summarizePeriod(start, end)) },
+    };
+  }
+
+  /** Lo mismo que el resumen mensual, para un año completo (reporte anual) */
+  async getYearlySummary(year: number): Promise<PeriodFinanceSummary> {
+    return this.summarizePeriod(`${year}-01-01`, `${year}-12-31`);
+  }
+
+  // ───────────────────────────── Privados ────────────────────────────
+
+  private async summarizePeriod(
+    start: string,
+    end: string,
+  ): Promise<PeriodFinanceSummary> {
     const [accounts, categories, rows] = await Promise.all([
       this.accountRepository.find({ order: { id: 'ASC' } }),
       this.categoryRepository.find(),
@@ -388,25 +421,17 @@ export class FinancesService {
     ) => accountSummaries.reduce((total, a) => total + a[field], 0);
 
     return {
-      serverResponseCode: 200,
-      serverResponseMessage: 'Resumen financiero obtenido.',
-      data: {
-        month,
-        year,
-        accounts: accountSummaries,
-        categories: categorySummaries,
-        totals: {
-          openingBalance: sum('openingBalance'),
-          income: sum('income'),
-          expenses: sum('expenses'),
-          netFlow: sum('income') - sum('expenses'),
-          closingBalance: sum('closingBalance'),
-        },
+      accounts: accountSummaries,
+      categories: categorySummaries,
+      totals: {
+        openingBalance: sum('openingBalance'),
+        income: sum('income'),
+        expenses: sum('expenses'),
+        netFlow: sum('income') - sum('expenses'),
+        closingBalance: sum('closingBalance'),
       },
     };
   }
-
-  // ───────────────────────────── Privados ────────────────────────────
 
   /** Montos agrupados por cuenta, destino, categoría y tipo hasta `end` */
   private async aggregateMovements(

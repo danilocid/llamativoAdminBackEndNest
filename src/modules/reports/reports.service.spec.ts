@@ -1,11 +1,14 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ReportsService } from './reports.service';
 import { Sales } from '../sales/entities/sales.entity';
 import { Purchases } from '../purchases/entities/purchases.entity';
 import { ReportDataType } from './entities/report-data-type.entity';
 import { ReportData } from './entities/report-data.entity';
+import { Reception } from '../receptions/entities/reception.entity';
+import { Inventory } from '../inventory/entities/inventory.entity';
+import { FinancesService } from '../finances/finances.service';
 import { GoogleLoggingService } from 'src/common/services/google-logging.service';
 
 describe('ReportsService', () => {
@@ -22,14 +25,32 @@ describe('ReportsService', () => {
     save: jest.fn(),
   };
 
+  const salesRepository = { find: jest.fn() };
+  const purchasesRepository = { find: jest.fn() };
+  const receptionRepository = { find: jest.fn() };
+  const inventoryRepository = { find: jest.fn() };
+  const financesService = { getYearlySummary: jest.fn() };
+
   beforeEach(async () => {
     jest.clearAllMocks();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ReportsService,
-        { provide: getRepositoryToken(Sales), useValue: {} },
-        { provide: getRepositoryToken(Purchases), useValue: {} },
+        { provide: getRepositoryToken(Sales), useValue: salesRepository },
+        {
+          provide: getRepositoryToken(Purchases),
+          useValue: purchasesRepository,
+        },
+        {
+          provide: getRepositoryToken(Reception),
+          useValue: receptionRepository,
+        },
+        {
+          provide: getRepositoryToken(Inventory),
+          useValue: inventoryRepository,
+        },
+        { provide: FinancesService, useValue: financesService },
         {
           provide: getRepositoryToken(ReportDataType),
           useValue: mockReportDataTypeRepository,
@@ -103,6 +124,76 @@ describe('ReportsService', () => {
     });
   });
 
+  describe('getAnnualReport', () => {
+    const sale = (neto: number, costo: number, extra = 0) => ({
+      monto_neto: neto,
+      monto_imp: 0,
+      costo_neto: costo,
+      costo_imp: 0,
+      tipo_documento: { id: 39, tipo: 'Boleta' },
+      sales_extra_cost_details: extra ? [{ monto: extra }] : [],
+    });
+
+    beforeEach(() => {
+      // Solo el primer año pedido (2026) tiene ventas y compras
+      salesRepository.find
+        .mockResolvedValue([])
+        .mockResolvedValueOnce([sale(1000, 400, 100), sale(500, 200)]);
+      purchasesRepository.find.mockResolvedValue([]).mockResolvedValueOnce([
+        {
+          monto_neto_documento: 700,
+          monto_imp_documento: 133,
+          costo_neto_documento: 600,
+          costo_imp_documento: 100,
+        },
+      ]);
+      receptionRepository.find.mockResolvedValue([]);
+      inventoryRepository.find.mockResolvedValue([]);
+      financesService.getYearlySummary.mockResolvedValue({ accounts: [] });
+    });
+
+    it('entrega el año pedido y los dos anteriores, con sus totales', async () => {
+      const { data } = await service.getAnnualReport(2026);
+
+      expect(data.years.map((y) => y.year)).toEqual([2026, 2025, 2024]);
+      expect(data.years[0].sales).toEqual({
+        count: 2,
+        total: 1500,
+        cost: 600,
+        extraCosts: 100,
+        profit: 800,
+        netProfit: 800,
+        margin: (800 / 1500) * 100,
+        averageTicket: 750,
+      });
+      expect(data.years[0].purchases).toEqual({
+        count: 1,
+        total: 833,
+        cost: 700,
+      });
+      // Sin ventas no hay división por cero
+      expect(data.years[1].sales.margin).toBe(0);
+      expect(data.years[1].sales.averageTicket).toBe(0);
+    });
+
+    it('entrega el reporte aunque fallen las finanzas', async () => {
+      financesService.getYearlySummary.mockRejectedValue(
+        new Error('sin tabla'),
+      );
+
+      const { data } = await service.getAnnualReport(2026);
+
+      expect(data.years[0].finances).toBeNull();
+      expect(data.years[0].sales.total).toBe(1500);
+    });
+
+    it('rechaza un año inválido', async () => {
+      await expect(service.getAnnualReport(26)).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+  });
+
   describe('getMonthlySales: período de comparación', () => {
     const vacio = { data: [] as unknown[] };
 
@@ -137,6 +228,27 @@ describe('ReportsService', () => {
       expect(ventas).toHaveBeenCalledWith(12, 2026);
       expect(ventas).toHaveBeenCalledWith(1, 2026);
       expect(compras).toHaveBeenCalledWith(12, 2026);
+    });
+
+    it('calcula la ganancia neta acumulada de cada año con sus propias ventas', async () => {
+      espiar();
+      jest
+        .spyOn(service, 'getYearlyAccumulated')
+        .mockImplementation(async (year) => ({
+          total: year === 2026 ? 1000 : 700,
+          count: 1,
+          cost: 0,
+          gross: 0,
+          extraCosts: 0,
+        }));
+      jest
+        .spyOn(service, 'getPurchasesYearlyAccumulated')
+        .mockImplementation(async (year) => (year === 2026 ? 400 : 300));
+
+      const { data } = await service.getMonthlySales(12, 2026);
+
+      expect(data.netProfitYear).toBe(600);
+      expect(data.netProfitYearPrev).toBe(400);
     });
 
     it('toma las compras del mes anterior del mismo año', async () => {

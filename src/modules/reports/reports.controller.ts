@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseIntPipe,
   Patch,
   Post,
   Query,
@@ -46,6 +47,19 @@ export class ReportsController {
       Number(t.month),
       Number(t.year),
     );
+  }
+
+  // Resumen anual: el año pedido contra los dos anteriores
+  @Get('annual/:year')
+  @ApiBearerAuth('jwt')
+  @UseGuards(JwtAuthGuard)
+  @ApiParam({
+    name: 'year',
+    description: 'Año',
+    example: 2026,
+  })
+  async getAnnualReport(@Param('year', ParseIntPipe) year: number) {
+    return await this.reportsService.getAnnualReport(year);
   }
 
   // get report data types

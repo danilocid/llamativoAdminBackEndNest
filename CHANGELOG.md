@@ -7,6 +7,14 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.38] - 2026-12-28
+
+### Added
+- **Reporte anual** (`GET /reports/annual/:year`): totales del año pedido y de los dos anteriores (ventas, documentos por tipo, compras, recepciones, ajustes de inventario y finanzas). Si las finanzas fallan, el resto del reporte se entrega igual.
+
+### Fixed
+- Reporte mensual: la ganancia neta acumulada del año anterior restaba sus compras a las ventas del año en curso; ahora usa las ventas de su propio año.
+
 ## [2.0.37] - 2026-12-27
 
 ### Added

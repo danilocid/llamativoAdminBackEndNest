@@ -1,7 +1,7 @@
 import { InjectRepository } from '@nestjs/typeorm';
 import { Sales } from '../sales/entities/sales.entity';
 import { Purchases } from '../purchases/entities/purchases.entity';
-import { Repository, Between } from 'typeorm';
+import { Repository, Between, LessThan, MoreThanOrEqual, And } from 'typeorm';
 import { ReportDataType } from './entities/report-data-type.entity';
 import { ReportDataTypeDto } from './dto/report-data-type.dto';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
@@ -9,6 +9,10 @@ import { ReportData } from './entities/report-data.entity';
 import { InsertReportDataDto } from './dto/insert-report-data.dto';
 import { GoogleLoggingService } from 'src/common/services/google-logging.service';
 import { Injectable } from '@nestjs/common';
+import { Reception } from '../receptions/entities/reception.entity';
+import { Inventory } from '../inventory/entities/inventory.entity';
+import { FinancesService } from '../finances/finances.service';
+import { AnnualReportYear } from './annual-report.types';
 
 /** Tipo de documento presente en alguno de los periodos comparados */
 export interface TipoDocumentoReporte {
@@ -50,6 +54,11 @@ export class ReportsService {
     private reportDataTypeRepository: Repository<ReportDataType>,
     @InjectRepository(ReportData)
     private reportDataRepository: Repository<ReportData>,
+    @InjectRepository(Reception)
+    private receptionRepository: Repository<Reception>,
+    @InjectRepository(Inventory)
+    private inventoryRepository: Repository<Inventory>,
+    private readonly financesService: FinancesService,
     private readonly googleLoggingService: GoogleLoggingService,
   ) {}
   async getMonthlySales(month: number, year: number) {
@@ -263,7 +272,7 @@ export class ReportsService {
         netProfitPreviousMonth,
         netProfitPreviousYear,
         netProfitYear,
-        netProfitYearPrev: yearlyData.total - purchasesYearPrev,
+        netProfitYearPrev: previousYearAccumulated.total - purchasesYearPrev,
       },
     };
   }
@@ -355,6 +364,147 @@ export class ReportsService {
 
     const initialDate = new Date(year, month - 1, 1, 0, 0, 0);
     const finalDate = new Date(year, month, 0, 23, 59, 59);
+    const docTypes = await this.getSalesByDocumentType(initialDate, finalDate);
+
+    await this.googleLoggingService.log(
+      'Datos de ventas mensuales procesados',
+      {
+        month,
+        year,
+        salesCount: docTypes.reduce((sum, doc) => sum + doc.count, 0),
+        docTypesCount: docTypes.length,
+      },
+      'INFO',
+      'getMonthlySalesData',
+      'reports',
+    );
+
+    return {
+      serverResponseCode: 200,
+      serverResponseMessage: 'Ventas mensuales obtenidas.',
+      data: docTypes,
+    };
+  }
+
+  /**
+   * Resumen anual: el año pedido y los dos anteriores, del más nuevo al más
+   * antiguo. Son años calendario completos (el año en curso, hasta hoy).
+   */
+  async getAnnualReport(year: number) {
+    if (year < 2000 || year > 9999) {
+      throw new BadRequestException('Año inválido.');
+    }
+
+    const years = await Promise.all(
+      [year, year - 1, year - 2].map((y) => this.getAnnualReportYear(y)),
+    );
+
+    await this.googleLoggingService.log(
+      'Reporte anual generado exitosamente',
+      { year, salesCount: years.map((y) => y.sales.count) },
+      'INFO',
+      'getAnnualReport',
+      'reports',
+    );
+
+    return {
+      serverResponseCode: 200,
+      serverResponseMessage: 'Reporte anual obtenido.',
+      data: { year, years },
+    };
+  }
+
+  private async getAnnualReportYear(year: number): Promise<AnnualReportYear> {
+    const start = new Date(year, 0, 1);
+    const nextYear = new Date(year + 1, 0, 1);
+    const inYear = () => And(MoreThanOrEqual(start), LessThan(nextYear));
+
+    const [documents, purchases, receptions, adjustments, finances] =
+      await Promise.all([
+        this.getSalesByDocumentType(start, new Date(year, 11, 31, 23, 59, 59)),
+        this.purchasesRepository.find({ where: { fecha_documento: inYear() } }),
+        this.receptionRepository.find({ where: { fecha: inYear() } }),
+        this.inventoryRepository.find({ where: { createdAt: inYear() } }),
+        this.getAnnualFinances(year),
+      ]);
+
+    const sum = <T>(rows: T[], value: (row: T) => number) =>
+      rows.reduce((total, row) => total + value(row), 0);
+
+    const count = sum(documents, (d) => d.count);
+    const total = sum(documents, (d) => d.total);
+    const profit = sum(documents, (d) => d.gross);
+    const purchasesCost = sum(
+      purchases,
+      (p) => p.costo_neto_documento + p.costo_imp_documento,
+    );
+
+    return {
+      year,
+      sales: {
+        count,
+        total,
+        cost: sum(documents, (d) => d.cost),
+        extraCosts: sum(documents, (d) => d.extraCosts),
+        profit,
+        // Igual que en el reporte mensual: ventas menos facturas de compra
+        netProfit: total - purchasesCost,
+        margin: total ? (profit / total) * 100 : 0,
+        averageTicket: count ? total / count : 0,
+      },
+      documents: documents.map(({ id, name, count, total }) => ({
+        id,
+        name,
+        count,
+        total,
+      })),
+      purchases: {
+        count: purchases.length,
+        total: sum(
+          purchases,
+          (p) => p.monto_neto_documento + p.monto_imp_documento,
+        ),
+        cost: purchasesCost,
+      },
+      receptions: {
+        count: receptions.length,
+        units: sum(receptions, (r) => r.unidades),
+        netCost: sum(receptions, (r) => r.costo_neto),
+        totalCost: sum(receptions, (r) => r.costo_neto + r.costo_imp),
+      },
+      adjustments: {
+        count: adjustments.length,
+        unitsIn: sum(adjustments, (a) => a.entradas),
+        unitsOut: sum(adjustments, (a) => a.salidas),
+        totalCost: sum(adjustments, (a) => a.costo_neto + a.costo_imp),
+      },
+      finances,
+    };
+  }
+
+  /** Si finanzas falla, el resto del reporte se entrega igual (sin la sección) */
+  private async getAnnualFinances(
+    year: number,
+  ): Promise<AnnualReportYear['finances']> {
+    try {
+      return await this.financesService.getYearlySummary(year);
+    } catch (error) {
+      await this.googleLoggingService.log(
+        'No se pudo obtener el resumen financiero del reporte anual',
+        { year, error: error instanceof Error ? error.message : String(error) },
+        'ERROR',
+        'getAnnualFinances',
+        'reports',
+      );
+      return null;
+    }
+  }
+
+  /** Ventas entre dos fechas, agrupadas por tipo de documento */
+  private async getSalesByDocumentType(
+    initialDate: Date,
+    finalDate: Date,
+  ): Promise<VentasPorTipoDocumento[]> {
     const sales = await this.salesRepository.find({
       where: {
         fecha: Between(initialDate, finalDate),
@@ -407,19 +557,7 @@ export class ReportsService {
       }
     });
 
-    await this.googleLoggingService.log(
-      'Datos de ventas mensuales procesados',
-      { month, year, salesCount: sales.length, docTypesCount: docTypes.length },
-      'INFO',
-      'getMonthlySalesData',
-      'reports',
-    );
-
-    return {
-      serverResponseCode: 200,
-      serverResponseMessage: 'Ventas mensuales obtenidas.',
-      data: docTypes,
-    };
+    return docTypes;
   }
 
   // get report data types
