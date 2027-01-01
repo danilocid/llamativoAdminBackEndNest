@@ -21,6 +21,7 @@ describe('ReportsService', () => {
   };
 
   const mockReportDataRepository = {
+    find: jest.fn(),
     findOne: jest.fn(),
     save: jest.fn(),
   };
@@ -149,6 +150,9 @@ describe('ReportsService', () => {
       ]);
       receptionRepository.find.mockResolvedValue([]);
       inventoryRepository.find.mockResolvedValue([]);
+      mockReportDataRepository.find
+        .mockResolvedValue([])
+        .mockResolvedValueOnce([{ dato: '40455' }, { dato: '50212' }]);
       financesService.getYearlySummary.mockResolvedValue({ accounts: [] });
     });
 
@@ -174,6 +178,15 @@ describe('ReportsService', () => {
       // Sin ventas no hay división por cero
       expect(data.years[1].sales.margin).toBe(0);
       expect(data.years[1].sales.averageTicket).toBe(0);
+    });
+
+    it('suma los impuestos pagados de cada año', async () => {
+      const { data } = await service.getAnnualReport(2026);
+
+      expect(data.years.map((y) => y.taxesPaid)).toEqual([90667, null, null]);
+      expect(mockReportDataRepository.find).toHaveBeenCalledWith({
+        where: { año: 2026, reportDataType: { id: 20 } },
+      });
     });
 
     it('entrega el reporte aunque fallen las finanzas', async () => {

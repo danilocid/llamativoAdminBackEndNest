@@ -7,6 +7,11 @@ y este proyecto adhiere al [Versionado Semántico](https://semver.org/lang/es/).
 
 ## [Unreleased]
 
+## [2.0.39] - 2027-01-01
+
+### Added
+- Reporte anual: total de impuestos pagados de cada año (`taxesPaid`), sumado de los datos mensuales "Impuestos Pagados".
+
 ## [2.0.38] - 2026-12-28
 
 ### Added

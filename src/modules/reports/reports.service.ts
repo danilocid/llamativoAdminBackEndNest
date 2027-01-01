@@ -14,6 +14,9 @@ import { Inventory } from '../inventory/entities/inventory.entity';
 import { FinancesService } from '../finances/finances.service';
 import { AnnualReportYear } from './annual-report.types';
 
+/** Id de "Impuestos Pagados" en `tipo_dato_resumen` */
+const TAXES_PAID_TYPE_ID = 20;
+
 /** Tipo de documento presente en alguno de los periodos comparados */
 export interface TipoDocumentoReporte {
   id: number;
@@ -419,13 +422,16 @@ export class ReportsService {
     const nextYear = new Date(year + 1, 0, 1);
     const inYear = () => And(MoreThanOrEqual(start), LessThan(nextYear));
 
-    const [documents, purchases, receptions, adjustments, finances] =
+    const [documents, purchases, receptions, adjustments, finances, taxes] =
       await Promise.all([
         this.getSalesByDocumentType(start, new Date(year, 11, 31, 23, 59, 59)),
         this.purchasesRepository.find({ where: { fecha_documento: inYear() } }),
         this.receptionRepository.find({ where: { fecha: inYear() } }),
         this.inventoryRepository.find({ where: { createdAt: inYear() } }),
         this.getAnnualFinances(year),
+        this.reportDataRepository.find({
+          where: { año: year, reportDataType: { id: TAXES_PAID_TYPE_ID } },
+        }),
       ]);
 
     const sum = <T>(rows: T[], value: (row: T) => number) =>
@@ -452,6 +458,8 @@ export class ReportsService {
         margin: total ? (profit / total) * 100 : 0,
         averageTicket: count ? total / count : 0,
       },
+      // El dato se guarda como texto
+      taxesPaid: taxes.length ? sum(taxes, (t) => Number(t.dato) || 0) : null,
       documents: documents.map(({ id, name, count, total }) => ({
         id,
         name,

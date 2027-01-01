@@ -16,6 +16,8 @@ export interface AnnualReportYear {
     margin: number;
     averageTicket: number;
   };
+  /** Suma de los impuestos cargados mes a mes (`null`: ningún mes cargado) */
+  taxesPaid: number | null;
   /** Ventas por tipo de documento */
   documents: { id: number; name: string; count: number; total: number }[];
   purchases: { count: number; total: number; cost: number };
